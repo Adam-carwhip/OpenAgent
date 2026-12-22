@@ -1,0 +1,318 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    font-family: "Outfit", "Cairo", system-ui, -apple-system, sans-serif;
+  }
+
+  html.font-app-outfit {
+    font-family: "Outfit", "Cairo", system-ui, -apple-system, sans-serif;
+  }
+  html.font-app-inter {
+    font-family: "Inter", "Cairo", system-ui, -apple-system, sans-serif;
+  }
+  html.font-app-space {
+    font-family: "Space Grotesk", "Cairo", system-ui, -apple-system, sans-serif;
+  }
+  html.font-app-cairo {
+    font-family: "Cairo", "Outfit", system-ui, -apple-system, sans-serif;
+  }
+  html.font-app-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+  html.font-app-serif {
+    font-family: "Playfair Display", Georgia, serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.font-preview-outfit { font-family: "Outfit", system-ui, sans-serif; }
+.font-preview-inter { font-family: "Inter", system-ui, sans-serif; }
+.font-preview-space { font-family: "Space Grotesk", system-ui, sans-serif; }
+.font-preview-cairo { font-family: "Cairo", system-ui, sans-serif; }
+.font-preview-mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.font-preview-serif { font-family: "Playfair Display", Georgia, serif; }
+
+/* Smooth reduced-motion friendly micro-transitions */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* WhatsApp-inspired subtle monochrome wallpapers */
+.wp-solid {
+  background-color: #f6f6f6;
+}
+.dark .wp-solid {
+  background-color: #0b0b0b;
+}
+
+.wp-doodle {
+  background-color: #f4f4f3;
+  background-image: url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23171717' stroke-opacity='0.065' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 24l12 6-5 2-2 5-5-13z'/%3E%3Crect x='64' y='16' width='22' height='16' rx='3'/%3E%3Cpath d='M69 22l4 3-4 3M77 28h4'/%3E%3Ccircle cx='128' cy='26' r='8'/%3E%3Cpath d='M134 32l6 6'/%3E%3Cpath d='M20 72l-6 6 6 6M32 72l6 6-6 6M28 70l-4 16'/%3E%3Crect x='68' y='64' width='16' height='24' rx='3'/%3E%3Cpath d='M74 84h4'/%3E%3Cpath d='M118 70h20v16h-20z'/%3E%3Cpath d='M125 74l8 4-8 4z'/%3E%3Cpath d='M18 126c6-8 14-8 20 0'/%3E%3Ccircle cx='28' cy='116' r='3'/%3E%3Cpath d='M66 122h24M66 128h16M66 134h20'/%3E%3Cpath d='M120 118l8 16 4-6 6-4-18-6z'/%3E%3Ccircle cx='48' cy='46' r='2'/%3E%3Ccircle cx='104' cy='50' r='2'/%3E%3Ccircle cx='46' cy='104' r='2'/%3E%3Ccircle cx='106' cy='102' r='2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+.dark .wp-doodle {
+  background-color: #0b0b0b;
+  background-image: url("data:image/svg+xml,%3Csvg width='160' height='160' viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.06' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 24l12 6-5 2-2 5-5-13z'/%3E%3Crect x='64' y='16' width='22' height='16' rx='3'/%3E%3Cpath d='M69 22l4 3-4 3M77 28h4'/%3E%3Ccircle cx='128' cy='26' r='8'/%3E%3Cpath d='M134 32l6 6'/%3E%3Cpath d='M20 72l-6 6 6 6M32 72l6 6-6 6M28 70l-4 16'/%3E%3Crect x='68' y='64' width='16' height='24' rx='3'/%3E%3Cpath d='M74 84h4'/%3E%3Cpath d='M118 70h20v16h-20z'/%3E%3Cpath d='M125 74l8 4-8 4z'/%3E%3Cpath d='M18 126c6-8 14-8 20 0'/%3E%3Ccircle cx='28' cy='116' r='3'/%3E%3Cpath d='M66 122h24M66 128h16M66 134h20'/%3E%3Cpath d='M120 118l8 16 4-6 6-4-18-6z'/%3E%3Ccircle cx='48' cy='46' r='2'/%3E%3Ccircle cx='104' cy='50' r='2'/%3E%3Ccircle cx='46' cy='104' r='2'/%3E%3Ccircle cx='106' cy='102' r='2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
+.wp-grid {
+  background-color: #f7f7f7;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(23, 23, 23, 0.14) 1px, transparent 0),
+    linear-gradient(to right, rgba(23, 23, 23, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 23, 23, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px, 112px 112px, 112px 112px;
+}
+.dark .wp-grid {
+  background-color: #0b0b0b;
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.12) 1px, transparent 0),
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px, 112px 112px, 112px 112px;
+}
+
+.wp-topo {
+  background-color: #f5f5f5;
+  background-image: url("data:image/svg+xml,%3Csvg width='240' height='240' viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23171717' stroke-opacity='0.06' stroke-width='1.1'%3E%3Cpath d='M-20 40 C40 10, 90 70, 150 40 S230 10, 270 40'/%3E%3Cpath d='M-20 80 C45 50, 95 110, 155 80 S235 50, 270 80'/%3E%3Cpath d='M-20 120 C50 90, 100 150, 160 120 S240 90, 270 120'/%3E%3Cpath d='M-20 160 C40 130, 105 190, 165 160 S235 130, 270 160'/%3E%3Cpath d='M-20 200 C55 170, 110 230, 170 200 S240 170, 270 200'/%3E%3Ccircle cx='60' cy='100' r='26'/%3E%3Ccircle cx='60' cy='100' r='16'/%3E%3Ccircle cx='185' cy='175' r='28'/%3E%3Ccircle cx='185' cy='175' r='14'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 240px 240px;
+}
+.dark .wp-topo {
+  background-color: #0b0b0b;
+  background-image: url("data:image/svg+xml,%3Csvg width='240' height='240' viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.055' stroke-width='1.1'%3E%3Cpath d='M-20 40 C40 10, 90 70, 150 40 S230 10, 270 40'/%3E%3Cpath d='M-20 80 C45 50, 95 110, 155 80 S235 50, 270 80'/%3E%3Cpath d='M-20 120 C50 90, 100 150, 160 120 S240 90, 270 120'/%3E%3Cpath d='M-20 160 C40 130, 105 190, 165 160 S235 130, 270 160'/%3E%3Cpath d='M-20 200 C55 170, 110 230, 170 200 S240 170, 270 200'/%3E%3Ccircle cx='60' cy='100' r='26'/%3E%3Ccircle cx='60' cy='100' r='16'/%3E%3Ccircle cx='185' cy='175' r='28'/%3E%3Ccircle cx='185' cy='175' r='14'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 240px 240px;
+}
+
+.wp-waves {
+  background-color: #f6f6f6;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='60' viewBox='0 0 120 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 30 Q30 10 60 30 T120 30' fill='none' stroke='%23171717' stroke-opacity='0.07' stroke-width='1.2'/%3E%3Cpath d='M0 50 Q30 30 60 50 T120 50' fill='none' stroke='%23171717' stroke-opacity='0.045' stroke-width='1.2'/%3E%3Cpath d='M0 10 Q30 -10 60 10 T120 10' fill='none' stroke='%23171717' stroke-opacity='0.045' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-size: 120px 60px;
+}
+.dark .wp-waves {
+  background-color: #0b0b0b;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='60' viewBox='0 0 120 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 30 Q30 10 60 30 T120 30' fill='none' stroke='%23ffffff' stroke-opacity='0.07' stroke-width='1.2'/%3E%3Cpath d='M0 50 Q30 30 60 50 T120 50' fill='none' stroke='%23ffffff' stroke-opacity='0.045' stroke-width='1.2'/%3E%3Cpath d='M0 10 Q30 -10 60 10 T120 10' fill='none' stroke='%23ffffff' stroke-opacity='0.045' stroke-width='1.2'/%3E%3C/svg%3E");
+  background-size: 120px 60px;
+}
+
+.wp-emerald {
+  background-color: #eceee8;
+  background-image: url("data:image/svg+xml,%3Csvg width='140' height='140' viewBox='0 0 140 140' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%232e352a' stroke-opacity='0.075' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M18 26l14 6-6 2-2 6-6-14z'/%3E%3Ccircle cx='76' cy='24' r='9'/%3E%3Cpath d='M108 18h18v14h-18z'/%3E%3Cpath d='M24 78c8-10 20-10 28 0'/%3E%3Cpath d='M84 72l-6 6 6 6M96 72l6 6-6 6'/%3E%3Crect x='22' y='108' width='22' height='14' rx='3'/%3E%3Cpath d='M78 110l12 8-12 8z'/%3E%3Cpath d='M116 106c6 4 6 12 0 16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+.dark .wp-emerald {
+  background-color: #0e1310;
+  background-image: url("data:image/svg+xml,%3Csvg width='140' height='140' viewBox='0 0 140 140' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23d8e2d4' stroke-opacity='0.06' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M18 26l14 6-6 2-2 6-6-14z'/%3E%3Ccircle cx='76' cy='24' r='9'/%3E%3Cpath d='M108 18h18v14h-18z'/%3E%3Cpath d='M24 78c8-10 20-10 28 0'/%3E%3Cpath d='M84 72l-6 6 6 6M96 72l6 6-6 6'/%3E%3Crect x='22' y='108' width='22' height='14' rx='3'/%3E%3Cpath d='M78 110l12 8-12 8z'/%3E%3Cpath d='M116 106c6 4 6 12 0 16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+
+.wp-sand {
+  background-color: #f3f1ec;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%233d3830' stroke-opacity='0.07' stroke-width='1'%3E%3Cpath d='M0 20l20-20M0 60l60-60M0 100l100-100M20 120l100-100M60 120l60-60M100 120l20-20'/%3E%3Ccircle cx='60' cy='60' r='10'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+.dark .wp-sand {
+  background-color: #12110f;
+  background-image: url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23e7e0d2' stroke-opacity='0.055' stroke-width='1'%3E%3Cpath d='M0 20l20-20M0 60l60-60M0 100l100-100M20 120l100-100M60 120l60-60M100 120l20-20'/%3E%3Ccircle cx='60' cy='60' r='10'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+/* Cyper Crimson Theme Wallpaper */
+.wp-cyper {
+  background-color: #080204;
+  background-image:
+    radial-gradient(ellipse 70% 45% at 50% 0%, rgba(185, 28, 28, 0.34), transparent 72%),
+    radial-gradient(ellipse 55% 40% at 18% 82%, rgba(127, 29, 29, 0.25), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 82% 85%, rgba(69, 10, 10, 0.35), transparent 70%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+/* Cinematic Cyper Dripping Intro Overlay */
+@keyframes cyperStageFade {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cyperWordDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-42px) scale(0.92);
+    letter-spacing: 0.34em;
+    filter: blur(8px);
+  }
+  26% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    letter-spacing: 0.14em;
+    filter: blur(0px);
+  }
+  82% {
+    opacity: 1;
+    transform: translateY(10px) scale(1.015);
+    letter-spacing: 0.16em;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(34px) scale(1.03);
+    filter: blur(3px);
+  }
+}
+
+@keyframes cyperDripTrail {
+  0% {
+    transform: scaleY(0);
+    opacity: 0.9;
+  }
+  22% {
+    transform: scaleY(0.18);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scaleY(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes cyperDropFall {
+  0% {
+    transform: translateY(0) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    transform: translateY(20px) scale(1);
+    opacity: 1;
+  }
+  88% {
+    transform: translateY(220px) scale(0.85);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(260px) scale(0.6);
+    opacity: 0;
+  }
+}
+
+@keyframes cyperGlowPulse {
+  0%, 100% {
+    text-shadow:
+      0 0 18px rgba(220, 38, 38, 0.72),
+      0 0 46px rgba(153, 27, 27, 0.58),
+      0 10px 26px rgba(0, 0, 0, 0.9);
+  }
+  50% {
+    text-shadow:
+      0 0 28px rgba(239, 68, 68, 0.92),
+      0 0 70px rgba(185, 28, 28, 0.72),
+      0 14px 32px rgba(0, 0, 0, 0.95);
+  }
+}
+
+.cyper-overlay {
+  background: radial-gradient(circle at 50% 42%, rgba(69, 10, 10, 0.92), rgba(10, 2, 4, 0.98) 72%);
+  animation: cyperStageFade 3.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cyper-wordmark {
+  background: linear-gradient(180deg, #ff3b4e 0%, #dc2626 38%, #881313 78%, #450a0a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 900;
+  text-transform: lowercase;
+  animation:
+    cyperWordDrop 3.4s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+    cyperGlowPulse 1.8s ease-in-out infinite;
+}
+
+.cyper-goo {
+  filter: url(#cyper-goo);
+}
+
+.cyper-drip {
+  position: absolute;
+  top: 0;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #b91c1c 0%, #dc2626 55%, #7f1d1d 100%);
+  transform-origin: top center;
+  animation-name: cyperDripTrail;
+  animation-timing-function: cubic-bezier(0.32, 0, 0.24, 1);
+  animation-fill-mode: forwards;
+}
+
+.cyper-droplet {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #ff4d5d, #b91c1c 70%, #5c0808);
+  animation-name: cyperDropFall;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.85, 0.65);
+  animation-fill-mode: forwards;
+}
+
+.cyper-d1 { left: 10%; width: 10px; height: 155px; animation-duration: 2.9s; animation-delay: 0.35s; }
+.cyper-d2 { left: 21%; width: 6px;  height: 98px;  animation-duration: 2.6s; animation-delay: 0.55s; }
+.cyper-d3 { left: 33%; width: 13px; height: 210px; animation-duration: 3.1s; animation-delay: 0.25s; }
+.cyper-d4 { left: 46%; width: 8px;  height: 130px; animation-duration: 2.8s; animation-delay: 0.62s; }
+.cyper-d5 { left: 57%; width: 14px; height: 235px; animation-duration: 3.2s; animation-delay: 0.3s; }
+.cyper-d6 { left: 70%; width: 7px;  height: 112px; animation-duration: 2.7s; animation-delay: 0.48s; }
+.cyper-d7 { left: 82%; width: 11px; height: 180px; animation-duration: 3.0s; animation-delay: 0.4s; }
+.cyper-d8 { left: 91%; width: 6px;  height: 90px;  animation-duration: 2.5s; animation-delay: 0.7s; }
+
+.cyper-drop-1 { left: 9.5%;  top: 22px; width: 11px; height: 14px; animation-duration: 2.4s; animation-delay: 0.85s; }
+.cyper-drop-2 { left: 33%;   top: 30px; width: 13px; height: 17px; animation-duration: 2.2s; animation-delay: 1.05s; }
+.cyper-drop-3 { left: 57%;   top: 28px; width: 14px; height: 18px; animation-duration: 2.3s; animation-delay: 0.95s; }
+.cyper-drop-4 { left: 82%;   top: 20px; width: 10px; height: 14px; animation-duration: 2.1s; animation-delay: 1.2s; }
+
+@keyframes cyperWatermarkDrip {
+  0%, 100% {
+    transform: translateY(0) scaleY(0.85);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(10px) scaleY(1.18);
+    opacity: 0.85;
+  }
+}
+
+.cyper-wm-drip {
+  animation: cyperWatermarkDrip 3.8s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+.cyper-wm-drip-slow {
+  animation: cyperWatermarkDrip 5.1s ease-in-out infinite 0.7s;
+  transform-origin: top center;
+}
+
+.cyper-wm-drip-fast {
+  animation: cyperWatermarkDrip 3.1s ease-in-out infinite 1.2s;
+  transform-origin: top center;
+}

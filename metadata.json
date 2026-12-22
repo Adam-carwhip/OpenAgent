@@ -1,0 +1,6 @@
+{
+  "name": "OpenAgent",
+  "description": "Autonomous monochrome AI agent workspace with built-in AI browser, Skills & Plugins, media studio, QR mobile voice remote, and desktop core.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
