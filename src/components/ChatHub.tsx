@@ -19,7 +19,7 @@ import {
   FileCode2,
   Globe,
 } from 'lucide-react';
-import { ChatMessage, OsAction, ProviderId, ViewId, WallpaperDim } from '../types';
+import { ChatMessage, LiveBackgroundId, OsAction, ProviderId, ThemeMode, ViewId, WallpaperDim } from '../types';
 import { getCopy } from '../lib/i18n';
 import { PROVIDER_BRANDS } from '../lib/providerTheme';
 import { ProviderLogo } from './ProviderLogo';
@@ -40,14 +40,18 @@ interface ChatHubProps {
   wallpaperClass: string;
   customWallpaper?: string;
   wallpaperDim?: WallpaperDim;
+  liveBackground?: LiveBackgroundId;
+  theme?: ThemeMode;
   isCyper?: boolean;
   messages: ChatMessage[];
   isBusy: boolean;
   bridgeConnected: boolean;
   vibeMode: boolean;
+  skydiveMode: boolean;
   provider?: ProviderId;
   modelLabel?: string;
   onToggleVibeMode: () => void;
+  onToggleSkydiveMode: () => void;
   onSend: (text: string) => void;
   onClear: () => void;
   onNavigate: (view: ViewId) => void;
@@ -77,14 +81,18 @@ export function ChatHub({
   wallpaperClass,
   customWallpaper = '',
   wallpaperDim = 'medium',
+  liveBackground = 'aurora',
+  theme = 'light',
   isCyper = false,
   messages,
   isBusy,
   bridgeConnected,
   vibeMode,
+  skydiveMode,
   provider = 'nvidia',
   modelLabel,
   onToggleVibeMode,
+  onToggleSkydiveMode,
   onSend,
   onClear,
   onNavigate,
@@ -191,7 +199,7 @@ export function ChatHub({
           </div>
         </div>
       )}
-      <div className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white/85 dark:bg-neutral-950/85 backdrop-blur-sm flex-wrap">
+      <div className="relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 py-2.5 border-b border-neutral-200/70 dark:border-neutral-800/70 bg-white/65 dark:bg-neutral-950/60 backdrop-blur-md flex-wrap">
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
             type="button"
@@ -204,17 +212,22 @@ export function ChatHub({
           </button>
           <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
             <span>{bridgeConnected ? 'PC bridge connected' : 'PC bridge offline'}</span>
-            <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('bridge')}
-              className="underline underline-offset-4 hover:text-neutral-950 dark:hover:text-white transition-colors"
-            >
-              QR / bridge
-            </button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={onToggleSkydiveMode}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+              skydiveMode
+                ? 'anim-sheen bg-lime-400 text-neutral-950 shadow-sm hover:bg-lime-300'
+                : 'border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
+            }`}
+            title="Automatically drive real mouse and keyboard actions via the local bridge"
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+            Skydive {skydiveMode ? 'ON' : 'OFF'}
+          </button>
           <button
             type="button"
             onClick={onToggleVibeMode}
@@ -278,10 +291,11 @@ export function ChatHub({
                     key={idx}
                     type="button"
                     onClick={() => submit(prompt)}
-                    className="group p-4 rounded-xl bg-white/95 dark:bg-neutral-950/90 border border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors text-sm text-neutral-800 dark:text-neutral-200 flex items-start justify-between gap-3"
+                    className="anim-msg-enter group p-4 rounded-xl bg-white/90 dark:bg-neutral-950/85 backdrop-blur-sm border border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600 hover:-translate-y-0.5 transition-all text-sm text-neutral-800 dark:text-neutral-200 flex items-start justify-between gap-3"
+                    style={{ animationDelay: `${idx * 55}ms` }}
                   >
                     <span className="leading-relaxed">{prompt}</span>
-                    <ArrowUpRight className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white transition-colors mt-0.5" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 mt-0.5" />
                   </button>
                 ))}
               </div>
@@ -292,7 +306,7 @@ export function ChatHub({
               return (
                 <div
                   key={msg.id}
-                  className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+                  className={`anim-msg-enter flex ${isUser ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
                     className={`max-w-[90%] sm:max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${

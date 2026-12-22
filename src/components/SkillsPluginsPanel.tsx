@@ -65,7 +65,7 @@ export function SkillsPluginsPanel({
   const openPluginTarget = (plugin: AgentPlugin) => {
     if (plugin.kind === 'browser') onNavigate('browser');
     else if (plugin.kind === 'media') onNavigate('media');
-    else if (plugin.kind === 'bridge') onNavigate('bridge');
+    else if (plugin.kind === 'bridge') onNavigate('terminal');
   };
 
   return (

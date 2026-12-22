@@ -291,7 +291,7 @@ export const DEFAULT_MEDIA_PROJECT: MediaProject = {
   title: 'OpenAgent Launch Reel',
   aspectRatio: '16:9',
   filterPreset: 'monochrome',
-  summary: 'Minimal black-and-white cut introducing real desktop app control, live search, and mobile QR pairing.',
+  summary: 'Minimal black-and-white cut introducing real desktop app control and live search.',
   durationSec: 24,
   clips: [
     {

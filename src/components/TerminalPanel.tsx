@@ -115,22 +115,6 @@ export function TerminalPanel({
     setRunning(true);
 
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (!bridgeConnected) {
-      setLogs((prev) => [
-        ...prev,
-        {
-          id: `l-${Date.now()}`,
-          cmd: clean,
-          ok: false,
-          time,
-          output:
-            'Local PC bridge is offline. Open QR tab, download the updated openagent-bridge.mjs (UTF-8 enabled), and run: node openagent-bridge.mjs',
-        },
-      ]);
-      setRunning(false);
-      return;
-    }
-
     const res = await onExecuteBridgeAction('run_command', clean);
     setLogs((prev) => [
       ...prev,
@@ -284,7 +268,7 @@ export function TerminalPanel({
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="inline-flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                 <Languages className="h-3.5 w-3.5" />
-                <span>{bridgeConnected ? 'Connected to local PC (UTF-8 / chcp 65001)' : 'PC bridge offline — open QR tab to connect'}</span>
+                <span>{bridgeConnected ? 'Connected to local PC (UTF-8 / chcp 65001)' : 'PC bridge offline — runs automatically inside OpenAgent-Windows.exe'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <button

@@ -81,8 +81,8 @@ export function PermissionsModal({ permissions, onChange, onComplete }: Permissi
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 rounded-2xl overflow-hidden shadow-2xl">
+    <div className="anim-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+      <div className="anim-modal-in w-full max-w-2xl max-h-[90vh] flex flex-col bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border border-neutral-200 dark:border-neutral-800 rounded-2xl overflow-hidden shadow-2xl">
         <div className="px-6 py-5 border-b border-neutral-200 dark:border-neutral-800 flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
@@ -100,13 +100,17 @@ export function PermissionsModal({ permissions, onChange, onComplete }: Permissi
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-4 divide-y divide-neutral-200 dark:divide-neutral-800">
-          {PERMISSION_ORDER.map(({ key, icon: Icon, browserTest }) => {
+          {PERMISSION_ORDER.map(({ key, icon: Icon, browserTest }, idx) => {
             const info = t.permissions.items[key];
             const active = permissions[key];
             const fb = browserFeedback[key];
 
             return (
-              <div key={key} className="py-3.5 flex items-center justify-between gap-4">
+              <div
+                key={key}
+                className="anim-msg-enter py-3.5 flex items-center justify-between gap-4"
+                style={{ animationDelay: `${idx * 35}ms` }}
+              >
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
                     <Icon className="h-4 w-4" />

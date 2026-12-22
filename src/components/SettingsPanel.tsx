@@ -23,11 +23,14 @@ import {
   Download,
   Copy,
   Activity,
+  MousePointer2,
+  Sparkles,
 } from 'lucide-react';
 import {
   AgentTool,
   AiModelProfile,
   FontId,
+  LiveBackgroundId,
   ModelId,
   ProviderId,
   ProviderStatus,
@@ -37,14 +40,16 @@ import {
   WallpaperDim,
   WallpaperId,
 } from '../types';
-import { FONT_OPTIONS, getCopy, WALLPAPERS } from '../lib/i18n';
+import { FONT_OPTIONS, getCopy, LIVE_BACKGROUNDS, WALLPAPERS } from '../lib/i18n';
 import { PROVIDER_BRANDS } from '../lib/providerTheme';
 import { ProviderLogo } from './ProviderLogo';
+import { LiveBackground } from './LiveBackground';
 
 interface SettingsPanelProps {
   theme: ThemeMode;
   fontId: FontId;
   wallpaper: WallpaperId;
+  liveBackground: LiveBackgroundId;
   customWallpaper: string;
   wallpaperDim: WallpaperDim;
   provider: ProviderId;
@@ -54,11 +59,13 @@ interface SettingsPanelProps {
   tools: AgentTool[];
   thinkingLevel: ThinkingLevel;
   cursorSpeed: 'slow' | 'normal' | 'fast';
+  skydiveMode: boolean;
   serverConfigured: boolean | null;
   onRefreshProviders: (reloadEnvFile?: boolean) => Promise<{ ok: boolean; count: number }>;
   onThemeChange: (theme: ThemeMode) => void;
   onFontChange: (font: FontId) => void;
   onWallpaperChange: (wallpaper: WallpaperId) => void;
+  onLiveBackgroundChange: (bg: LiveBackgroundId) => void;
   onCustomWallpaperChange: (dataUrl: string) => void;
   onWallpaperDimChange: (dim: WallpaperDim) => void;
   onTriggerCyper?: () => void;
@@ -68,6 +75,8 @@ interface SettingsPanelProps {
   onChangeTools: (tools: AgentTool[]) => void;
   onThinkingChange: (level: ThinkingLevel) => void;
   onCursorSpeedChange: (speed: 'slow' | 'normal' | 'fast') => void;
+  onSkydiveModeChange: (enabled: boolean) => void;
+  onTestSkydiveCursor: () => void;
   onOpenPermissions: () => void;
   onNavigate: (view: ViewId) => void;
 }
@@ -82,6 +91,7 @@ export function SettingsPanel({
   theme,
   fontId,
   wallpaper,
+  liveBackground,
   customWallpaper,
   wallpaperDim,
   provider,
@@ -91,11 +101,13 @@ export function SettingsPanel({
   tools,
   thinkingLevel,
   cursorSpeed,
+  skydiveMode,
   serverConfigured,
   onRefreshProviders,
   onThemeChange,
   onFontChange,
   onWallpaperChange,
+  onLiveBackgroundChange,
   onCustomWallpaperChange,
   onWallpaperDimChange,
   onTriggerCyper,
@@ -105,6 +117,8 @@ export function SettingsPanel({
   onChangeTools,
   onThinkingChange,
   onCursorSpeedChange,
+  onSkydiveModeChange,
+  onTestSkydiveCursor,
   onOpenPermissions,
   onNavigate,
 }: SettingsPanelProps) {
@@ -716,15 +730,6 @@ export function SettingsPanel({
                     ))}
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate('bridge')}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-900 dark:text-neutral-100 underline underline-offset-4 hover:opacity-75 self-start sm:self-end"
-                >
-                  {t.settings.localBridgeLink}
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </button>
               </div>
             </section>
           </div>
@@ -1055,6 +1060,47 @@ export function SettingsPanel({
               )}
             </div>
 
+            <div className="pt-4 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
+                <Sparkles className="h-3.5 w-3.5" />
+                Live background animation
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {LIVE_BACKGROUNDS.map((bg) => {
+                  const active = liveBackground === bg.id;
+                  return (
+                    <button
+                      key={bg.id}
+                      type="button"
+                      onClick={() => onLiveBackgroundChange(bg.id)}
+                      className={`rounded-xl border overflow-hidden text-left transition-all hover:-translate-y-0.5 ${
+                        active
+                          ? 'border-neutral-900 dark:border-lime-400 ring-1 ring-neutral-900 dark:ring-lime-400'
+                          : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600'
+                      }`}
+                    >
+                      <div className="relative h-16 w-full overflow-hidden bg-neutral-100 dark:bg-neutral-950">
+                        {bg.id !== 'off' && <LiveBackground mode={bg.id} theme={theme} />}
+                        {active && (
+                          <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-lime-400 dark:text-neutral-950">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="px-3 py-2 bg-white dark:bg-neutral-950">
+                        <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+                          {bg.name}
+                        </div>
+                        <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                          {bg.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="space-y-3 pt-2">
               <div className="text-xs text-neutral-500 dark:text-neutral-400">
                 {t.settings.wallpaper}
@@ -1115,11 +1161,42 @@ export function SettingsPanel({
         {/* CONTROLS & PERMISSIONS SECTION */}
         {section === 'controls' && (
           <div className="space-y-6">
-            <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-5 sm:p-6 space-y-4">
-              <h2 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
-                Cursor & Desktop Controls
-              </h2>
-              <div className="max-w-sm space-y-2">
+            <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 max-w-xl">
+                  <div className="flex items-center gap-2">
+                    <MousePointer2 className="h-4 w-4 text-neutral-900 dark:text-lime-400" />
+                    <h2 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+                      Skydive Mode (Live Keyboard &amp; Mouse)
+                    </h2>
+                  </div>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                    When enabled, OpenAgent automatically drives your real mouse and keyboard step by step through the local desktop bridge (built into OpenAgent-Windows.exe). Press Esc anytime to stop immediately.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onTestSkydiveCursor}
+                    className="inline-flex h-10 items-center justify-center px-3.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-medium text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-900 whitespace-nowrap"
+                  >
+                    Test Cursor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSkydiveModeChange(!skydiveMode)}
+                    className={`inline-flex h-10 items-center justify-center px-4 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
+                      skydiveMode
+                        ? 'bg-lime-400 text-neutral-950 hover:bg-lime-300'
+                        : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-90'
+                    }`}
+                  >
+                    {skydiveMode ? 'Skydive ON' : 'Enable Skydive'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-w-sm space-y-2 pt-3 border-t border-neutral-200 dark:border-neutral-800">
                 <div className="text-xs text-neutral-500 dark:text-neutral-400">
                   {t.settings.cursorSpeed}
                 </div>

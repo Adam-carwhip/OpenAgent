@@ -1,4 +1,4 @@
-import { FontId, WallpaperId } from '../types';
+import { FontId, LiveBackgroundId, WallpaperId } from '../types';
 
 export const FONT_OPTIONS: Array<{
   id: FontId;
@@ -28,6 +28,19 @@ export const WALLPAPERS: Array<{
   { id: 'emerald', name: 'Muted Sage', className: 'wp-emerald' },
   { id: 'sand', name: 'Warm Sand', className: 'wp-sand' },
   { id: 'cyper', name: 'Cyper', className: 'wp-cyper' },
+];
+
+export const LIVE_BACKGROUNDS: Array<{
+  id: LiveBackgroundId;
+  name: string;
+  desc: string;
+}> = [
+  { id: 'off', name: 'Static', desc: 'Use wallpaper without motion' },
+  { id: 'aurora', name: 'Aurora Drift', desc: 'Flowing ambient gradient waves' },
+  { id: 'particles', name: 'Starfield Drift', desc: 'Mouse-reactive particle network' },
+  { id: 'grid', name: 'Horizon Grid', desc: 'Slow gliding perspective grid' },
+  { id: 'matrix', name: 'Signal Rain', desc: 'Minimal falling light streaks' },
+  { id: 'waves', name: 'Liquid Contours', desc: 'Layered undulating wave ribbons' },
 ];
 
 export const copy = {
@@ -108,7 +121,7 @@ export const copy = {
     voiceStop: 'Stop voice',
     emptyTitle: 'Ready to control your PC',
     emptyDesc:
-      'Ask to open any real app on your computer (VS Code, Godot, Chrome, Terminal), search the live web, or plan a video edit. Pair your phone with QR to send voice commands remotely.',
+      'Ask to open any real app on your computer (VS Code, Godot, Chrome, Terminal), search the live web, or turn on Skydive mode to drive your real mouse and keyboard.',
     clearChat: 'New session',
     cursorLabel: 'Live cursor',
     sources: 'Sources',

@@ -291,17 +291,8 @@ export const COMPANION_ENV_EXAMPLE = `# NVIDIA NIM configuration
 OPENAGENT_PROVIDER="nvidia"
 OPENAGENT_BRIDGE_PORT="4747"
 
-# Set only the API keys you want to use locally on your computer
-GEMINI_API_KEY=""
+# Set your NVIDIA NIM API key locally on your computer
 NVIDIA_API_KEY=""
-OPENAI_API_KEY=""
-ANTHROPIC_API_KEY=""
-GROQ_API_KEY=""
-DEEPSEEK_API_KEY=""
-OPENROUTER_API_KEY=""
-MISTRAL_API_KEY=""
-XAI_API_KEY=""
-OLLAMA_BASE_URL="http://127.0.0.1:11434"
 `;
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {

@@ -3,8 +3,15 @@ import {
   MessageSquare,
   Globe,
   Plug,
-  QrCode,
   Settings,
+  Film,
+  Terminal,
+  Shield,
+  MousePointer2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  X,
 } from 'lucide-react';
 import {
   AgentPlanResponse,
@@ -16,6 +23,7 @@ import {
   ChatMessage,
   CursorTarget,
   FontId,
+  LiveBackgroundId,
   MediaProject,
   ModelId,
   OsAction,
@@ -44,10 +52,8 @@ import { ChatHub } from './components/ChatHub';
 import { BrowserPanel } from './components/BrowserPanel';
 import { SkillsPluginsPanel } from './components/SkillsPluginsPanel';
 import { MediaStudio } from './components/MediaStudio';
-import { BridgeConsole } from './components/BridgeConsole';
 import { VibeHackPanel } from './components/VibeHackPanel';
 import { SettingsPanel } from './components/SettingsPanel';
-import { MobileRemoteView } from './components/MobileRemoteView';
 import { CyperIntroOverlay } from './components/CyperIntroOverlay';
 import { TerminalPanel } from './components/TerminalPanel';
 
@@ -58,6 +64,7 @@ interface PersistedState {
   theme: ThemeMode;
   fontId: FontId;
   wallpaper: WallpaperId;
+  liveBackground: LiveBackgroundId;
   customWallpaper: string;
   wallpaperDim: WallpaperDim;
   provider: ProviderId;
@@ -66,6 +73,8 @@ interface PersistedState {
   thinkingLevel: ThinkingLevel;
   cursorSpeed: 'slow' | 'normal' | 'fast';
   vibeMode: boolean;
+  skydiveMode: boolean;
+  sidebarCollapsed?: boolean;
   permissions: PermissionState;
   permissionsAccepted: boolean;
   mediaProject: MediaProject;
@@ -97,17 +106,18 @@ const CURSOR_COORDS: Record<CursorTarget, { x: number; y: number }> = {
 };
 
 export default function App() {
-  const initialPair = new URLSearchParams(window.location.search).get('pair')?.toUpperCase() || null;
   const initialStandaloneBrowser = new URLSearchParams(window.location.search).get('mode') === 'browser';
   const saved = loadState();
 
-  const [remotePairCode, setRemotePairCode] = useState<string | null>(initialPair);
   const [browserStandalone, setBrowserStandalone] = useState<boolean>(initialStandaloneBrowser);
   const [theme, setTheme] = useState<ThemeMode>(saved.theme ?? 'light');
   const [fontId, setFontId] = useState<FontId>(saved.fontId ?? 'outfit');
   const [wallpaper, setWallpaper] = useState<WallpaperId>(saved.wallpaper ?? 'doodle');
+  const [liveBackground, setLiveBackground] = useState<LiveBackgroundId>('off');
   const [customWallpaper, setCustomWallpaper] = useState<string>(saved.customWallpaper ?? '');
   const [wallpaperDim, setWallpaperDim] = useState<WallpaperDim>(saved.wallpaperDim ?? 'medium');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(saved.sidebarCollapsed ?? false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [cyperIntroKey, setCyperIntroKey] = useState<number | null>(null);
   const [provider, setProvider] = useState<ProviderId>('nvidia');
   const [model, setModel] = useState<ModelId>(() => {
@@ -130,12 +140,15 @@ export default function App() {
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(saved.thinkingLevel ?? 'low');
   const [cursorSpeed, setCursorSpeed] = useState<'slow' | 'normal' | 'fast'>(saved.cursorSpeed ?? 'normal');
   const [vibeMode, setVibeMode] = useState<boolean>(saved.vibeMode ?? false);
+  const [skydiveMode, setSkydiveMode] = useState<boolean>(saved.skydiveMode ?? false);
   const [permissions, setPermissions] = useState<PermissionState>(saved.permissions ?? DEFAULT_PERMISSIONS);
   const [showPermissions, setShowPermissions] = useState<boolean>(
-    !initialPair && !initialStandaloneBrowser && !saved.permissionsAccepted
+    !initialStandaloneBrowser && !saved.permissionsAccepted
   );
 
   const [view, setView] = useState<ViewId>(initialStandaloneBrowser ? 'browser' : 'chat');
+  const [navDirection, setNavDirection] = useState<'forward' | 'backward'>('forward');
+  const [navTick, setNavTick] = useState<number>(0);
   const [messages, setMessages] = useState<ChatMessage[]>(saved.messages ?? []);
   const [mediaProject, setMediaProject] = useState<MediaProject>(saved.mediaProject ?? DEFAULT_MEDIA_PROJECT);
   const [skills, setSkills] = useState<AgentSkill[]>(() => {
@@ -162,19 +175,42 @@ export default function App() {
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
-  const [bridgeInfo, setBridgeInfo] = useState('');
-
-  const [pairCode, setPairCode] = useState('');
-  const [mobileCount, setMobileCount] = useState(0);
 
   const [cursorVisible, setCursorVisible] = useState(false);
   const [cursorPos, setCursorPos] = useState({ x: 50, y: 50 });
   const [cursorLabel, setCursorLabel] = useState<string | undefined>(undefined);
   const [cursorClicking, setCursorClicking] = useState(false);
+  const [skydiveActive, setSkydiveActive] = useState(false);
+  const [liveKeyText, setLiveKeyText] = useState('');
+  const skydiveAbortRef = useRef(false);
 
   const t = getCopy();
   const wallpaperClass = WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? 'wp-doodle';
   const sendChatRef = useRef<(text: string) => void>(() => undefined);
+
+  const stopSkydive = useCallback(() => {
+    skydiveAbortRef.current = true;
+    setSkydiveActive(false);
+    setCursorVisible(false);
+    setCursorClicking(false);
+    setLiveKeyText('');
+    setCursorLabel(undefined);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (skydiveActive) {
+          stopSkydive();
+        }
+        if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [skydiveActive, mobileMenuOpen, stopSkydive]);
 
   useEffect(() => {
     document.documentElement.lang = 'en';
@@ -193,12 +229,12 @@ export default function App() {
   }, [fontId]);
 
   useEffect(() => {
-    if (remotePairCode) return;
     try {
       const payload: PersistedState = {
         theme,
         fontId,
         wallpaper,
+        liveBackground,
         customWallpaper,
         wallpaperDim,
         provider,
@@ -207,6 +243,8 @@ export default function App() {
         thinkingLevel,
         cursorSpeed,
         vibeMode,
+        skydiveMode,
+        sidebarCollapsed,
         permissions,
         permissionsAccepted: !showPermissions,
         mediaProject,
@@ -219,7 +257,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [remotePairCode, theme, fontId, wallpaper, customWallpaper, wallpaperDim, provider, model, modelProfiles, thinkingLevel, cursorSpeed, vibeMode, permissions, showPermissions, mediaProject, messages, skills, plugins, tools]);
+  }, [theme, fontId, wallpaper, liveBackground, customWallpaper, wallpaperDim, provider, model, modelProfiles, thinkingLevel, cursorSpeed, vibeMode, skydiveMode, sidebarCollapsed, permissions, showPermissions, mediaProject, messages, skills, plugins, tools]);
 
   const refreshProviders = useCallback(async (reloadEnvFile = false) => {
     try {
@@ -251,21 +289,17 @@ export default function App() {
       const res = await fetch(`${BRIDGE_URL}/health`, { signal: controller.signal });
       clearTimeout(timeout);
       if (!res.ok) throw new Error('offline');
-      const data = await res.json();
       setBridgeConnected(true);
-      setBridgeInfo(`${data.platform || data.engine || 'pc'} · ${data.provider || 'native'} · ${data.workspace || ''}`);
     } catch {
       setBridgeConnected(false);
-      setBridgeInfo('');
     }
   }, []);
 
   useEffect(() => {
-    if (remotePairCode) return;
     checkBridge();
     const id = window.setInterval(checkBridge, 12000);
     return () => window.clearInterval(id);
-  }, [remotePairCode, checkBridge]);
+  }, [checkBridge]);
 
   const executeBridgeAction = useCallback(
     async (type: string, value: string, content?: string): Promise<{ ok: boolean; msg: string }> => {
@@ -291,83 +325,12 @@ export default function App() {
         setBridgeConnected(false);
         return {
           ok: false,
-          msg: 'Local PC bridge is offline. Open QR & Control, download openagent-bridge.mjs or the Rust/C++ core, and run it locally.',
+          msg: 'Local PC bridge is offline. Run the latest OpenAgent-Windows.exe to start it automatically.',
         };
       }
     },
     []
   );
-
-  const sendPairUpdate = useCallback(
-    async (type: 'status' | 'reply', payload: Record<string, unknown>) => {
-      if (!pairCode) return;
-      try {
-        await fetch(`/api/pair/${encodeURIComponent(pairCode)}/send`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sender: 'desktop', type, payload }),
-        });
-      } catch {
-        // ignore network hiccup
-      }
-    },
-    [pairCode]
-  );
-
-  const createPairSession = useCallback(async () => {
-    try {
-      const res = await fetch('/api/pair/create', { method: 'POST' });
-      const data = await res.json();
-      if (data?.code) setPairCode(String(data.code));
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    if (remotePairCode) return;
-    createPairSession();
-  }, [remotePairCode, createPairSession]);
-
-  useEffect(() => {
-    if (remotePairCode || !pairCode) return;
-    const es = new EventSource(`/api/pair/${encodeURIComponent(pairCode)}/stream?role=desktop`);
-    es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === 'status' && typeof msg.payload?.mobileCount === 'number') {
-          setMobileCount(msg.payload.mobileCount);
-        } else if (msg.type === 'cursor' && typeof msg.payload?.x === 'number' && typeof msg.payload?.y === 'number') {
-          setCursorVisible(true);
-          setCursorPos({ x: msg.payload.x, y: msg.payload.y });
-          setCursorLabel('Phone');
-        } else if (msg.type === 'click') {
-          setCursorVisible(true);
-          setCursorClicking(true);
-          setTimeout(() => setCursorClicking(false), 180);
-        } else if (msg.type === 'scroll') {
-          const delta = msg.payload?.dir === 'up' ? -12 : 12;
-          setCursorVisible(true);
-          setCursorPos((p) => ({ x: p.x, y: Math.max(8, Math.min(88, p.y + delta)) }));
-        } else if (msg.type === 'prompt' && typeof msg.payload?.text === 'string') {
-          setView('chat');
-          sendChatRef.current(msg.payload.text);
-        } else if (msg.type === 'action' && typeof msg.payload?.type === 'string' && typeof msg.payload?.value === 'string') {
-          executeBridgeAction(msg.payload.type, msg.payload.value).then((res) => {
-            sendPairUpdate('reply', { text: res.msg });
-          });
-        }
-      } catch {
-        // ignore
-      }
-    };
-    return () => es.close();
-  }, [remotePairCode, pairCode, executeBridgeAction, sendPairUpdate]);
-
-  useEffect(() => {
-    if (!pairCode || remotePairCode) return;
-    sendPairUpdate('status', { bridgeConnected, view });
-  }, [pairCode, remotePairCode, bridgeConnected, view, sendPairUpdate]);
 
   const moveCursorTo = useCallback(
     async (target: CursorTarget, label?: string) => {
@@ -387,6 +350,37 @@ export default function App() {
     },
     [permissions.mouseControl, cursorSpeed]
   );
+
+  const handleTestSkydiveCursor = useCallback(async () => {
+    skydiveAbortRef.current = false;
+    setSkydiveActive(true);
+    setLiveKeyText('');
+    const stops = [
+      { x: 30, y: 34, label: 'Skydive cursor check', click: true, text: '' },
+      { x: 64, y: 42, label: 'Keyboard preview', click: false, text: 'hello openagent' },
+      { x: 50, y: 66, label: 'Ready to drive PC', click: true, text: '' },
+    ];
+    for (const stop of stops) {
+      if (skydiveAbortRef.current) break;
+      setCursorVisible(true);
+      setCursorLabel(stop.label);
+      setLiveKeyText(stop.text);
+      setCursorPos({ x: stop.x, y: stop.y });
+      await new Promise((r) => setTimeout(r, 560));
+      if (skydiveAbortRef.current) break;
+      if (stop.click) {
+        setCursorClicking(true);
+        await new Promise((r) => setTimeout(r, 200));
+        setCursorClicking(false);
+      }
+      await new Promise((r) => setTimeout(r, 260));
+    }
+    setSkydiveActive(false);
+    setCursorVisible(false);
+    setCursorClicking(false);
+    setLiveKeyText('');
+    setCursorLabel(undefined);
+  }, []);
 
   const handleGenerateMediaPlan = useCallback(
     async (prompt: string, durationSec = 30) => {
@@ -439,6 +433,7 @@ export default function App() {
 
   const handleRunOsAction = useCallback(
     async (messageId: string, actionIndex: number, action: OsAction) => {
+      if (skydiveAbortRef.current) return;
       setMessages((prev) =>
         prev.map((m) =>
           m.id !== messageId || !m.osActions
@@ -449,6 +444,33 @@ export default function App() {
               }
         )
       );
+
+      setCursorVisible(true);
+      setCursorLabel(action.label || action.type);
+      if (action.type === 'type_text') {
+        setLiveKeyText(action.value.slice(0, 64));
+      } else {
+        setLiveKeyText('');
+      }
+      if (action.type === 'move_mouse') {
+        const match = action.value.match(/(\d+)\s*[,x ]\s*(\d+)/i);
+        if (match) {
+          const vw = Math.max(window.innerWidth || 1280, 1);
+          const vh = Math.max(window.innerHeight || 720, 1);
+          setCursorPos({
+            x: Math.max(6, Math.min(92, (Number(match[1]) / vw) * 100)),
+            y: Math.max(8, Math.min(88, (Number(match[2]) / vh) * 100)),
+          });
+        }
+      } else if (action.type === 'click') {
+        setCursorClicking(true);
+        window.setTimeout(() => setCursorClicking(false), 220);
+      } else {
+        setCursorPos({
+          x: Math.max(12, Math.min(86, 36 + (actionIndex * 11) % 44)),
+          y: Math.max(16, Math.min(78, 30 + (actionIndex * 9) % 38)),
+        });
+      }
 
       let content: string | undefined;
       if (action.type === 'write_file') {
@@ -466,6 +488,8 @@ export default function App() {
         }
       }
 
+      if (skydiveAbortRef.current) return;
+
       const result = await executeBridgeAction(action.type, action.value, content);
       setMessages((prev) =>
         prev.map((m) =>
@@ -479,15 +503,26 @@ export default function App() {
               }
         )
       );
-      sendPairUpdate('reply', { text: `${action.label}: ${result.msg}` });
     },
-    [executeBridgeAction, provider, model, thinkingLevel, sendPairUpdate]
+    [executeBridgeAction, provider, model, thinkingLevel]
   );
 
   const handleRunAllOsActions = useCallback(
     async (messageId: string, actions: OsAction[]) => {
-      for (let i = 0; i < actions.length; i++) {
-        await handleRunOsAction(messageId, i, actions[i]);
+      skydiveAbortRef.current = false;
+      setSkydiveActive(true);
+      setCursorVisible(true);
+      try {
+        for (let i = 0; i < actions.length; i++) {
+          if (skydiveAbortRef.current) break;
+          await handleRunOsAction(messageId, i, actions[i]);
+        }
+      } finally {
+        setSkydiveActive(false);
+        setCursorVisible(false);
+        setCursorClicking(false);
+        setLiveKeyText('');
+        setCursorLabel(undefined);
       }
     },
     [handleRunOsAction]
@@ -512,7 +547,6 @@ export default function App() {
 
       setMessages((prev) => [...prev, userMsg, pendingMsg]);
       setIsBusy(true);
-      sendPairUpdate('status', { status: 'working' });
 
       const updateAgent = (patch: Partial<ChatMessage>) => {
         setMessages((prev) => prev.map((m) => (m.id === agentId ? { ...m, ...patch } : m)));
@@ -534,7 +568,7 @@ export default function App() {
         const planRes = await fetch('/api/agent/plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: text, lang: 'en', provider, model, thinkingLevel, vibeMode, activeSkills, activeTools }),
+          body: JSON.stringify({ prompt: text, lang: 'en', provider, model, thinkingLevel, vibeMode, skydiveMode, activeSkills, activeTools }),
         });
         const plan = (await planRes.json()) as AgentPlanResponse & { error?: string };
         if (!planRes.ok) throw new Error(plan.error || 'Planning failed');
@@ -578,7 +612,6 @@ export default function App() {
             actionView: 'browser',
             steps: [...steps],
           });
-          sendPairUpdate('reply', { text: answer });
         } else if (plan.category === 'media') {
           const mediaResult = await handleGenerateMediaPlan(plan.actionQuery || text, 30);
           updateAgent({
@@ -588,41 +621,32 @@ export default function App() {
             actionView: mediaResult.ok ? 'media' : undefined,
             steps: [...steps],
           });
-          sendPairUpdate('reply', { text: mediaResult.summary });
         } else {
-          sendPairUpdate('reply', { text: plan.summary || plan.title });
-          if (bridgeConnected && osActions.length > 0) {
+          if ((bridgeConnected || skydiveMode) && osActions.length > 0) {
             await handleRunAllOsActions(agentId, osActions);
           }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Something went wrong';
-        updateAgent({ text: message, isError: true, steps: undefined });
-        sendPairUpdate('reply', { text: message });
+        const isKeyError = /NVIDIA_API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(message);
+        updateAgent({
+          text: message,
+          isError: true,
+          steps: undefined,
+          actionLabel: isKeyError ? 'Open Settings' : undefined,
+          actionView: isKeyError ? 'settings' : undefined,
+        });
       } finally {
         setCursorVisible(false);
         setIsBusy(false);
-        sendPairUpdate('status', { status: 'ready' });
       }
     },
-    [provider, model, thinkingLevel, vibeMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions, sendPairUpdate]
+    [provider, model, thinkingLevel, vibeMode, skydiveMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions]
   );
 
   useEffect(() => {
     sendChatRef.current = handleSendChat;
   }, [handleSendChat]);
-
-  if (remotePairCode) {
-    return (
-      <MobileRemoteView
-        pairCode={remotePairCode}
-        onExit={() => {
-          setRemotePairCode(null);
-          window.history.replaceState({}, '', window.location.pathname);
-        }}
-      />
-    );
-  }
 
   if (browserStandalone) {
     return (
@@ -649,212 +673,404 @@ export default function App() {
     { id: 'chat', label: 'Agent', icon: MessageSquare },
     { id: 'browser', label: 'Browser', icon: Globe },
     { id: 'skills', label: 'Skills', icon: Plug },
-    { id: 'bridge', label: 'QR', icon: QrCode },
+    { id: 'media', label: 'Media', icon: Film },
+    { id: 'terminal', label: 'Terminal', icon: Terminal },
+    { id: 'hack', label: 'Security', icon: Shield },
   ];
 
+  const mobileQuickItems: Array<{ id: ViewId; label: string; icon: typeof MessageSquare }> = [
+    { id: 'chat', label: 'Agent', icon: MessageSquare },
+    { id: 'browser', label: 'Browser', icon: Globe },
+    { id: 'skills', label: 'Skills', icon: Plug },
+    { id: 'settings', label: t.nav.settings, icon: Settings },
+  ];
+
+  const viewOrder: ViewId[] = ['chat', 'browser', 'skills', 'media', 'terminal', 'hack', 'settings'];
+  const activeNavIdx = navItems.findIndex((item) => item.id === view);
+
+  const handleSelectView = (next: ViewId) => {
+    if (next !== view) {
+      const prevIdx = viewOrder.indexOf(view);
+      const nextIdx = viewOrder.indexOf(next);
+      setNavDirection(nextIdx >= prevIdx ? 'forward' : 'backward');
+      setNavTick((k) => k + 1);
+      setView(next);
+    }
+    setMobileMenuOpen(false);
+  };
+
   return (
-    <div className="h-dvh flex flex-col overflow-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      {/* Top Bar Contract: Brand | 5 single-line nav links | 1 primary action */}
-      <header className="h-14 shrink-0 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-4 sm:px-6 flex items-center justify-between gap-6">
+    <div className="h-dvh flex flex-col md:flex-row overflow-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      {/* Desktop collapsible left sidebar */}
+      <aside
+        className={`relative z-20 hidden md:flex flex-col shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 transition-[width] duration-200 ease-out ${
+          sidebarCollapsed ? 'w-[68px]' : 'w-60'
+        }`}
+      >
+        <div
+          className={`h-14 shrink-0 border-b border-neutral-200 dark:border-neutral-800 flex items-center ${
+            sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          {!sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => handleSelectView('chat')}
+              className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-white whitespace-nowrap shrink-0 hover:opacity-80"
+            >
+              {t.brand}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-900 shrink-0"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+        </div>
+
+        <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 py-3">
+          <div className="relative flex flex-col gap-1">
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 h-9 rounded-lg bg-neutral-900 shadow-sm dark:bg-white transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                activeNavIdx >= 0 ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{
+                transform: `translateY(${Math.max(0, activeNavIdx) * 40}px)`,
+              }}
+            />
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectView(item.id)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`relative z-10 w-full h-9 flex items-center gap-3 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-200 ${
+                    sidebarCollapsed ? 'justify-center px-0' : 'px-3'
+                  } ${
+                    active
+                      ? 'text-white dark:text-neutral-950'
+                      : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100/80 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900/80'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 p-2.5 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setSkydiveMode((s) => !s)}
+            title="Skydive live keyboard & mouse control"
+            className={`w-full flex items-center gap-2.5 rounded-lg text-xs font-medium whitespace-nowrap border transition-all ${
+              sidebarCollapsed ? 'justify-center h-10 px-0' : 'justify-between px-3 py-2'
+            } ${
+              skydiveMode
+                ? 'anim-sheen bg-lime-400 text-neutral-950 border-lime-500 shadow-sm'
+                : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5 min-w-0">
+              <MousePointer2 className="h-4 w-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Skydive</span>}
+            </span>
+            {!sidebarCollapsed && (
+              <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">
+                {skydiveMode ? 'ON' : 'OFF'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectView('settings')}
+            title={sidebarCollapsed ? t.nav.settings : undefined}
+            className={`w-full flex items-center gap-3 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${
+              sidebarCollapsed ? 'justify-center h-10 px-0' : 'px-3 py-2'
+            } ${
+              view === 'settings'
+                ? 'bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-950'
+                : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900'
+            }`}
+          >
+            <Settings className="h-4 w-4 shrink-0" />
+            {!sidebarCollapsed && <span className="truncate">{t.nav.settings}</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile slim header */}
+      <header className="relative z-20 md:hidden h-12 shrink-0 border-b border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 px-3 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => setView('chat')}
-          className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-white whitespace-nowrap shrink-0"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Open menu"
+          className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-900 shrink-0"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectView('chat')}
+          className="text-base font-semibold tracking-tight text-neutral-900 dark:text-white whitespace-nowrap shrink-0"
         >
           {t.brand}
         </button>
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          {navItems.map((item) => {
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView(item.id)}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  active
-                    ? 'border-neutral-900 text-neutral-900 dark:border-white dark:text-white'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setView('settings')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-              view === 'settings'
-                ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                : 'border border-neutral-300 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-900'
-            }`}
-          >
-            <Settings className="h-3.5 w-3.5" />
-            {t.nav.settings}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setSkydiveMode((s) => !s)}
+          title="Toggle Skydive mode"
+          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
+            skydiveMode
+              ? 'bg-lime-400 text-neutral-950 border-lime-500'
+              : 'border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
+          }`}
+        >
+          <MousePointer2 className="h-3.5 w-3.5" />
+          {skydiveMode ? 'ON' : 'OFF'}
+        </button>
       </header>
 
-      <main className="flex-1 min-h-0 overflow-hidden">
-        {view === 'chat' && (
-          <ChatHub
-            wallpaperClass={wallpaperClass}
-            customWallpaper={customWallpaper}
-            wallpaperDim={wallpaperDim}
-            isCyper={!customWallpaper && wallpaper === 'cyper'}
-            messages={messages}
-            isBusy={isBusy}
-            bridgeConnected={bridgeConnected}
-            vibeMode={vibeMode}
-            provider={provider}
-            modelLabel={modelProfiles.find((p) => p.provider === provider && p.model === model)?.label ?? model}
-            onToggleVibeMode={() => setVibeMode((v) => !v)}
-            onSend={handleSendChat}
-            onClear={() => setMessages([])}
-            onNavigate={setView}
-            onRunOsAction={handleRunOsAction}
-            onRunAllOsActions={handleRunAllOsActions}
-            micAllowed={permissions.microphone}
+      {/* Mobile slide-over drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div
+            className="anim-backdrop-fade fixed inset-0 bg-neutral-950/45 backdrop-blur-[2px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="anim-sidebar-in relative w-64 max-w-[80vw] h-full bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-r border-neutral-200 dark:border-neutral-800 flex flex-col z-10 shadow-2xl">
+            <div className="h-12 shrink-0 border-b border-neutral-200 dark:border-neutral-800 px-4 flex items-center justify-between">
+              <span className="text-base font-semibold tracking-tight text-neutral-900 dark:text-white">
+                {t.brand}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close menu"
+                className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectView(item.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap ${
+                      active
+                        ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                        : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-900'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 p-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => setSkydiveMode((s) => !s)}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border ${
+                  skydiveMode
+                    ? 'anim-sheen bg-lime-400 text-neutral-950 border-lime-500'
+                    : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <MousePointer2 className="h-4 w-4" />
+                  Skydive Mode
+                </span>
+                <span className="font-semibold">{skydiveMode ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectView('settings')}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                  view === 'settings'
+                    ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-950'
+                    : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-900'
+                }`}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>{t.nav.settings}</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main animated viewport */}
+      <main className="relative z-10 flex-1 min-w-0 min-h-0 overflow-hidden">
+        {navTick > 0 && (
+          <div
+            key={`bar-${navTick}`}
+            aria-hidden="true"
+            className="anim-nav-progress pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] bg-neutral-900 dark:bg-lime-400"
           />
         )}
-        {view === 'hack' && (
-          <VibeHackPanel
-            provider={provider}
-            model={model}
-            bridgeConnected={bridgeConnected}
-            onExecuteBridgeAction={executeBridgeAction}
-            onNavigate={setView}
-          />
-        )}
-        {view === 'terminal' && (
-          <TerminalPanel
-            provider={provider}
-            model={model}
-            bridgeConnected={bridgeConnected}
-            onExecuteBridgeAction={executeBridgeAction}
-            onNavigate={setView}
-          />
-        )}
-        {view === 'browser' && (
-          <BrowserPanel
-            provider={provider}
-            model={model}
-            isStandalone={false}
-            onToggleStandalone={() => {
-              setBrowserStandalone(true);
-              window.history.replaceState({}, '', `${window.location.pathname}?mode=browser`);
-            }}
-          />
-        )}
-        {view === 'skills' && (
-          <SkillsPluginsPanel
-            skills={skills}
-            plugins={plugins}
-            onChangeSkills={setSkills}
-            onChangePlugins={setPlugins}
-            onNavigate={setView}
-          />
-        )}
-        {view === 'media' && (
-          <MediaStudio
-            project={mediaProject}
-            isGenerating={isMediaBusy}
-            onUpdateProject={setMediaProject}
-            onGeneratePlan={handleGenerateMediaPlan}
-          />
-        )}
-        {view === 'bridge' && (
-          <BridgeConsole
-            pairCode={pairCode}
-            mobileCount={mobileCount}
-            bridgeConnected={bridgeConnected}
-            bridgeInfo={bridgeInfo}
-            cursorX={cursorPos.x}
-            cursorY={cursorPos.y}
-            onRefreshPair={createPairSession}
-            onCheckBridge={checkBridge}
-            onExecuteBridgeAction={executeBridgeAction}
-            onMoveCursor={(x, y, label) => {
-              setCursorVisible(true);
-              setCursorPos({ x, y });
-              setCursorLabel(label);
-            }}
-            onPulseClick={() => {
-              setCursorVisible(true);
-              setCursorClicking(true);
-              setTimeout(() => setCursorClicking(false), 180);
-            }}
-          />
-        )}
-        {view === 'settings' && (
-          <SettingsPanel
-            theme={theme}
-            fontId={fontId}
-            wallpaper={wallpaper}
-            customWallpaper={customWallpaper}
-            wallpaperDim={wallpaperDim}
-            provider={provider}
-            model={model}
-            modelProfiles={modelProfiles}
-            providerStatuses={providerStatuses}
-            tools={tools}
-            thinkingLevel={thinkingLevel}
-            cursorSpeed={cursorSpeed}
-            serverConfigured={serverConfigured}
-            onRefreshProviders={refreshProviders}
-            onThemeChange={setTheme}
-            onFontChange={setFontId}
-            onWallpaperChange={setWallpaper}
-            onCustomWallpaperChange={setCustomWallpaper}
-            onWallpaperDimChange={setWallpaperDim}
-            onTriggerCyper={() => setCyperIntroKey(Date.now())}
-            onSelectModel={(nextProvider, nextModel) => {
-              setProvider(nextProvider);
-              setModel(nextModel);
-            }}
-            onAddModelProfile={(profile) => {
-              setModelProfiles((prev) => [...prev, profile]);
-            }}
-            onRemoveModelProfile={(id) => {
-              setModelProfiles((prev) => {
-                const next = prev.filter((p) => p.id !== id);
-                if (next.length > 0 && `${provider}:${model}` === id) {
-                  setProvider(next[0].provider);
-                  setModel(next[0].model);
-                }
-                return next;
-              });
-            }}
-            onChangeTools={setTools}
-            onThinkingChange={setThinkingLevel}
-            onCursorSpeedChange={setCursorSpeed}
-            onOpenPermissions={() => setShowPermissions(true)}
-            onNavigate={setView}
-          />
-        )}
+        <div
+          key={view}
+          className={`h-full ${navDirection === 'forward' ? 'anim-view-forward' : 'anim-view-backward'}`}
+        >
+          {view === 'chat' && (
+            <ChatHub
+              wallpaperClass={wallpaperClass}
+              customWallpaper={customWallpaper}
+              wallpaperDim={wallpaperDim}
+              liveBackground={liveBackground}
+              theme={theme}
+              isCyper={!customWallpaper && wallpaper === 'cyper'}
+              messages={messages}
+              isBusy={isBusy}
+              bridgeConnected={bridgeConnected}
+              vibeMode={vibeMode}
+              skydiveMode={skydiveMode}
+              provider={provider}
+              modelLabel={modelProfiles.find((p) => p.provider === provider && p.model === model)?.label ?? model}
+              onToggleVibeMode={() => setVibeMode((v) => !v)}
+              onToggleSkydiveMode={() => setSkydiveMode((s) => !s)}
+              onSend={handleSendChat}
+              onClear={() => setMessages([])}
+              onNavigate={handleSelectView}
+              onRunOsAction={handleRunOsAction}
+              onRunAllOsActions={handleRunAllOsActions}
+              micAllowed={permissions.microphone}
+            />
+          )}
+          {view === 'hack' && (
+            <VibeHackPanel
+              provider={provider}
+              model={model}
+              bridgeConnected={bridgeConnected}
+              onExecuteBridgeAction={executeBridgeAction}
+              onNavigate={handleSelectView}
+            />
+          )}
+          {view === 'terminal' && (
+            <TerminalPanel
+              provider={provider}
+              model={model}
+              bridgeConnected={bridgeConnected}
+              onExecuteBridgeAction={executeBridgeAction}
+              onNavigate={handleSelectView}
+            />
+          )}
+          {view === 'browser' && (
+            <BrowserPanel
+              provider={provider}
+              model={model}
+              isStandalone={false}
+              onToggleStandalone={() => {
+                setBrowserStandalone(true);
+                window.history.replaceState({}, '', `${window.location.pathname}?mode=browser`);
+              }}
+            />
+          )}
+          {view === 'skills' && (
+            <SkillsPluginsPanel
+              skills={skills}
+              plugins={plugins}
+              onChangeSkills={setSkills}
+              onChangePlugins={setPlugins}
+              onNavigate={handleSelectView}
+            />
+          )}
+          {view === 'media' && (
+            <MediaStudio
+              project={mediaProject}
+              isGenerating={isMediaBusy}
+              onUpdateProject={setMediaProject}
+              onGeneratePlan={handleGenerateMediaPlan}
+            />
+          )}
+          {view === 'settings' && (
+            <SettingsPanel
+              theme={theme}
+              fontId={fontId}
+              wallpaper={wallpaper}
+              liveBackground={liveBackground}
+              customWallpaper={customWallpaper}
+              wallpaperDim={wallpaperDim}
+              provider={provider}
+              model={model}
+              modelProfiles={modelProfiles}
+              providerStatuses={providerStatuses}
+              tools={tools}
+              thinkingLevel={thinkingLevel}
+              cursorSpeed={cursorSpeed}
+              skydiveMode={skydiveMode}
+              serverConfigured={serverConfigured}
+              onRefreshProviders={refreshProviders}
+              onThemeChange={setTheme}
+              onFontChange={setFontId}
+              onWallpaperChange={setWallpaper}
+              onLiveBackgroundChange={setLiveBackground}
+              onCustomWallpaperChange={setCustomWallpaper}
+              onWallpaperDimChange={setWallpaperDim}
+              onTriggerCyper={() => setCyperIntroKey(Date.now())}
+              onSelectModel={(nextProvider, nextModel) => {
+                setProvider(nextProvider);
+                setModel(nextModel);
+              }}
+              onAddModelProfile={(profile) => {
+                setModelProfiles((prev) => [...prev, profile]);
+              }}
+              onRemoveModelProfile={(id) => {
+                setModelProfiles((prev) => {
+                  const next = prev.filter((p) => p.id !== id);
+                  if (next.length > 0 && `${provider}:${model}` === id) {
+                    setProvider(next[0].provider);
+                    setModel(next[0].model);
+                  }
+                  return next;
+                });
+              }}
+              onChangeTools={setTools}
+              onThinkingChange={setThinkingLevel}
+              onCursorSpeedChange={setCursorSpeed}
+              onSkydiveModeChange={setSkydiveMode}
+              onTestSkydiveCursor={handleTestSkydiveCursor}
+              onOpenPermissions={() => setShowPermissions(true)}
+              onNavigate={handleSelectView}
+            />
+          )}
+        </div>
       </main>
 
       {/* Mobile bottom bar */}
-      <nav className="md:hidden h-14 shrink-0 border-t border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 grid grid-cols-5">
-        {navItems.map((item) => {
+      <nav className="relative z-20 md:hidden h-14 shrink-0 border-t border-neutral-200/70 dark:border-neutral-800/70 bg-white/80 dark:bg-neutral-950/75 backdrop-blur-md grid grid-cols-4">
+        {mobileQuickItems.map((item) => {
           const Icon = item.icon;
           const active = view === item.id;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setView(item.id)}
+              onClick={() => handleSelectView(item.id)}
               className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                 active ? 'text-neutral-950 dark:text-white' : 'text-neutral-400 dark:text-neutral-500'
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span className="truncate max-w-[64px]">{item.label}</span>
+              <span className="truncate max-w-[68px]">{item.label}</span>
             </button>
           );
         })}
@@ -866,6 +1082,9 @@ export default function App() {
         yPercent={cursorPos.y}
         label={cursorLabel}
         clicking={cursorClicking}
+        skydiveActive={skydiveActive}
+        liveText={liveKeyText}
+        onStop={stopSkydive}
       />
 
       {showPermissions && (

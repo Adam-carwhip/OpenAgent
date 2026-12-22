@@ -35,8 +35,25 @@ function getModel(requested?: string, _provider: ProviderId = 'nvidia'): string 
   return sanitizeModelId(requested, DEFAULT_NVIDIA_MODEL);
 }
 
+function getNormalizedNvidiaKey(): string {
+  let value = (process.env.NVIDIA_API_KEY ?? '').trim();
+  if (/^NVIDIA_API_KEY\s*=/i.test(value)) {
+    value = value.replace(/^NVIDIA_API_KEY\s*=/i, '').trim();
+  }
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^Bearer\s+/i.test(value)) {
+    value = value.replace(/^Bearer\s+/i, '').trim();
+  }
+  return value.replace(/\s+/g, '');
+}
+
 function isEnvConfigured(name: string): boolean {
-  const value = process.env[name]?.trim();
+  const value = name === 'NVIDIA_API_KEY' ? getNormalizedNvidiaKey() : process.env[name]?.trim() ?? '';
   return Boolean(value && !value.startsWith('MY_'));
 }
 
@@ -57,7 +74,8 @@ async function callNvidia(opts: {
   expectJson?: boolean;
 }): Promise<string> {
   const { model, systemInstruction, prompt, expectJson } = opts;
-  if (!isEnvConfigured('NVIDIA_API_KEY')) {
+  const apiKey = getNormalizedNvidiaKey();
+  if (!apiKey || apiKey.startsWith('MY_')) {
     throw Object.assign(new Error(getProviderMissingError()), { statusCode: 503 });
   }
   const sys = expectJson
@@ -68,7 +86,7 @@ async function callNvidia(opts: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.NVIDIA_API_KEY!.trim()}`,
+      Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
       model,
@@ -78,12 +96,31 @@ async function callNvidia(opts: {
       ],
     }),
   });
-  const json = (await resp.json().catch(() => ({}))) as {
-    error?: { message?: string };
+  const rawText = await resp.text();
+  let json: {
+    error?: { message?: string } | string;
+    detail?: string;
+    title?: string;
+    message?: string;
     choices?: Array<{ message?: { content?: string } }>;
-  };
+  } = {};
+  try {
+    json = JSON.parse(rawText);
+  } catch {
+    // non-JSON response
+  }
   if (!resp.ok) {
-    throw new Error(json?.error?.message || `NVIDIA NIM returned HTTP ${resp.status}`);
+    const providerMsg =
+      (typeof json?.error === 'string' ? json.error : json?.error?.message) ||
+      json?.detail ||
+      json?.message ||
+      json?.title ||
+      '';
+    const message =
+      resp.status === 401 || resp.status === 403
+        ? `NVIDIA NIM rejected your API key (HTTP ${resp.status})${providerMsg ? `: ${providerMsg}` : ''}. Update NVIDIA_API_KEY in Settings > Secrets (or your local .env file on desktop) with a valid active key.`
+        : providerMsg || `NVIDIA NIM returned HTTP ${resp.status}`;
+    throw Object.assign(new Error(message), { statusCode: resp.status });
   }
   return String(json?.choices?.[0]?.message?.content ?? '');
 }
@@ -107,199 +144,9 @@ function parseJsonSafe<T>(text: string | undefined, fallback: T): T {
   }
 }
 
-interface PairEvent {
-  id: string;
-  sender: 'desktop' | 'mobile';
-  type: 'cursor' | 'click' | 'scroll' | 'prompt' | 'action' | 'nav' | 'status' | 'reply';
-  payload: Record<string, unknown>;
-  ts: number;
-}
-
-interface PairSession {
-  code: string;
-  createdAt: number;
-  lastActive: number;
-  desktopClients: Set<express.Response>;
-  mobileClients: Set<express.Response>;
-  lastState: {
-    status: string;
-    lastReply: string;
-    bridgeConnected: boolean;
-    view: string;
-  };
-}
-
-const pairSessions = new Map<string, PairSession>();
-
-function generatePairCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 6; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
-
-function cleanupExpiredPairs() {
-  const cutoff = Date.now() - 1000 * 60 * 60 * 2; // 2 hours
-  for (const [code, session] of pairSessions.entries()) {
-    if (session.lastActive < cutoff && session.desktopClients.size === 0 && session.mobileClients.size === 0) {
-      pairSessions.delete(code);
-    }
-  }
-}
-
-function broadcastEvent(session: PairSession, event: PairEvent) {
-  const frame = `data: ${JSON.stringify(event)}\n\n`;
-  const targets = event.sender === 'mobile' ? session.desktopClients : session.mobileClients;
-  for (const client of targets) {
-    try {
-      client.write(frame);
-    } catch {
-      targets.delete(client);
-    }
-  }
-}
-
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
-
-  setInterval(cleanupExpiredPairs, 1000 * 60 * 10);
-
-  app.post('/api/pair/create', (_req, res) => {
-    let code = generatePairCode();
-    while (pairSessions.has(code)) code = generatePairCode();
-    const session: PairSession = {
-      code,
-      createdAt: Date.now(),
-      lastActive: Date.now(),
-      desktopClients: new Set(),
-      mobileClients: new Set(),
-      lastState: {
-        status: 'ready',
-        lastReply: '',
-        bridgeConnected: false,
-        view: 'chat',
-      },
-    };
-    pairSessions.set(code, session);
-    res.json({ code });
-  });
-
-  app.get('/api/pair/:code/state', (req, res) => {
-    const code = String(req.params.code || '').toUpperCase().trim();
-    const session = pairSessions.get(code);
-    if (!session) {
-      res.status(404).json({ error: 'Pairing session not found or expired.' });
-      return;
-    }
-    session.lastActive = Date.now();
-    res.json({
-      code: session.code,
-      mobileCount: session.mobileClients.size,
-      desktopCount: session.desktopClients.size,
-      state: session.lastState,
-    });
-  });
-
-  app.get('/api/pair/:code/stream', (req, res) => {
-    const code = String(req.params.code || '').toUpperCase().trim();
-    const role = req.query.role === 'mobile' ? 'mobile' : 'desktop';
-    const session = pairSessions.get(code);
-    if (!session) {
-      res.status(404).json({ error: 'Pairing session not found.' });
-      return;
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    session.lastActive = Date.now();
-    const pool = role === 'mobile' ? session.mobileClients : session.desktopClients;
-    pool.add(res);
-
-    // Notify peer about live presence count
-    const presenceFrame = `data: ${JSON.stringify({
-      id: `presence-${Date.now()}`,
-      sender: role,
-      type: 'status',
-      payload: {
-        presence: true,
-        mobileCount: session.mobileClients.size,
-        desktopCount: session.desktopClients.size,
-        state: session.lastState,
-      },
-      ts: Date.now(),
-    })}\n\n`;
-    for (const c of session.desktopClients) c.write(presenceFrame);
-    for (const c of session.mobileClients) c.write(presenceFrame);
-
-    const heartbeat = setInterval(() => {
-      try {
-        res.write(': ping\n\n');
-      } catch {
-        clearInterval(heartbeat);
-      }
-    }, 20000);
-
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      pool.delete(res);
-      const leaveFrame = `data: ${JSON.stringify({
-        id: `leave-${Date.now()}`,
-        sender: role,
-        type: 'status',
-        payload: {
-          presence: true,
-          mobileCount: session.mobileClients.size,
-          desktopCount: session.desktopClients.size,
-        },
-        ts: Date.now(),
-      })}\n\n`;
-      for (const c of session.desktopClients) {
-        try { c.write(leaveFrame); } catch { session.desktopClients.delete(c); }
-      }
-      for (const c of session.mobileClients) {
-        try { c.write(leaveFrame); } catch { session.mobileClients.delete(c); }
-      }
-    });
-  });
-
-  app.post('/api/pair/:code/send', (req, res) => {
-    const code = String(req.params.code || '').toUpperCase().trim();
-    const session = pairSessions.get(code);
-    if (!session) {
-      res.status(404).json({ error: 'Pairing session not found.' });
-      return;
-    }
-
-    const sender = req.body?.sender === 'desktop' ? 'desktop' : 'mobile';
-    const type = String(req.body?.type || 'status') as PairEvent['type'];
-    const payload = (req.body?.payload && typeof req.body.payload === 'object' ? req.body.payload : {}) as Record<string, unknown>;
-
-    session.lastActive = Date.now();
-    if (sender === 'desktop' && type === 'reply' && typeof payload.text === 'string') {
-      session.lastState.lastReply = payload.text;
-    }
-    if (sender === 'desktop' && type === 'status') {
-      if (typeof payload.status === 'string') session.lastState.status = payload.status;
-      if (typeof payload.bridgeConnected === 'boolean') session.lastState.bridgeConnected = payload.bridgeConnected;
-      if (typeof payload.view === 'string') session.lastState.view = payload.view;
-    }
-
-    const event: PairEvent = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      sender,
-      type,
-      payload,
-      ts: Date.now(),
-    };
-    broadcastEvent(session, event);
-    res.json({ ok: true, id: event.id });
-  });
 
   app.get('/api/agent/models', (_req, res) => {
     const providers = getProviderStatuses();
@@ -403,6 +250,7 @@ async function createServer() {
     try {
       const prompt = String(req.body?.prompt ?? '').trim();
       const vibeMode = Boolean(req.body?.vibeMode);
+      const skydiveMode = Boolean(req.body?.skydiveMode);
       const provider = normalizeProvider(req.body?.provider);
       const model = getModel(req.body?.model, provider);
       const activeSkills: Array<{ name?: string; instruction?: string }> = Array.isArray(req.body?.activeSkills)
@@ -431,20 +279,25 @@ Act as an elite, fast-moving systems hacker, game-dev prototyper, and defensive 
 - Prefer direct, high-leverage terminal commands, compiler checks (cargo check, cmake, g++ -fsanitize=address, npm test), and crisp runnable file scaffolds.
 - When asked about security, perform strictly defensive analysis, hardening, and authorized testing guidance (never provide malware, credential theft, or unauthorized exploit payloads).`
         : '';
+      const skydiveBlock = skydiveMode
+        ? `\n\nSKYDIVE LIVE CONTROL MODE IS ON:
+The user wants you to actively drive their REAL mouse and keyboard step by step on their computer.
+Include explicit, safe "osActions" sequence (such as open_app, open_url, move_mouse, click, type_text, write_file, run_command) so every action executes visibly on their desktop.`
+        : '';
 
       if (!prompt) {
         res.status(400).json({ error: 'Please enter a prompt first.' });
         return;
       }
 
-      const systemInstruction = `You are OpenAgent, an autonomous computer-use AI agent connected to a user's REAL computer via a local desktop bridge (openagent-bridge.mjs).
+      const systemInstruction = `You are OpenAgent, an autonomous computer-use AI agent connected to a user's REAL computer via a local desktop bridge (built into OpenAgent-Windows.exe).
 Do NOT pretend to have an embedded fake editor. When the user mentions an app like VS Code, Chrome, Notepad, CapCut, DaVinci Resolve, Blender, Premiere, Terminal, Explorer, etc., plan REAL OS actions to launch and automate that actual app on their computer with mouse, clicks, typing, files, and shell commands.
 For video editing, montage, motion graphics, and 3D scenes, prioritize REAL external workflows outside the app using:
 - Remotion (npx create-video@latest, npx remotion studio, npx remotion render)
 - Hyperframes (npx hyperframes@latest init, npx hyperframes@latest render)
 - FFmpeg (ffmpeg -y -i ... for cutting, merging, resizing, captions, audio mixing, encoding)
 - Three.js (npm create vite@latest, npm install three @types/three, WebGL 3D scenes/games)
-When the user asks to open or visit any website or social app (TikTok, Instagram, YouTube, X/Twitter, Reddit, Facebook, WhatsApp Web, Discord, Twitch, GitHub, Google, etc.) or search a site directly, include an "open_url" action with the exact https:// URL (e.g. "https://www.tiktok.com", "https://www.instagram.com", "https://www.youtube.com/results?search_query=...").${vibeBlock}${toolsBlock}
+When the user asks to open or visit any website or social app (TikTok, Instagram, YouTube, X/Twitter, Reddit, Facebook, WhatsApp Web, Discord, Twitch, GitHub, Google, etc.) or search a site directly, include an "open_url" action with the exact https:// URL (e.g. "https://www.tiktok.com", "https://www.instagram.com", "https://www.youtube.com/results?search_query=...").${vibeBlock}${skydiveBlock}${toolsBlock}
 
 Classify the request into one primary category:
 - "desktop": opening real apps or websites (TikTok, Instagram, YouTube, etc.), Remotion/Hyperframes/FFmpeg/Three.js creation & rendering, moving mouse, clicking, typing, automating OS workflows, creating/editing/building/debugging projects directly on the user's computer
@@ -485,9 +338,13 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
 
       res.json(data);
     } catch (err: unknown) {
-      console.error('/api/agent/plan error:', err);
       const status = (err as { statusCode?: number })?.statusCode || 500;
       const message = err instanceof Error ? err.message : 'Failed to plan task';
+      if (status === 401 || status === 403 || status === 503) {
+        console.warn(`/api/agent/plan auth/config (${status}): ${message}`);
+      } else {
+        console.error('/api/agent/plan error:', err);
+      }
       res.status(status).json({ error: message });
     }
   });
