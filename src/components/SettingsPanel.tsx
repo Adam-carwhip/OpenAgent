@@ -19,6 +19,10 @@ import {
   ImagePlus,
   X,
   Type,
+  RefreshCw,
+  Download,
+  Copy,
+  Activity,
 } from 'lucide-react';
 import {
   AgentTool,
@@ -51,6 +55,7 @@ interface SettingsPanelProps {
   thinkingLevel: ThinkingLevel;
   cursorSpeed: 'slow' | 'normal' | 'fast';
   serverConfigured: boolean | null;
+  onRefreshProviders: (reloadEnvFile?: boolean) => Promise<{ ok: boolean; count: number }>;
   onThemeChange: (theme: ThemeMode) => void;
   onFontChange: (font: FontId) => void;
   onWallpaperChange: (wallpaper: WallpaperId) => void;
@@ -70,16 +75,7 @@ interface SettingsPanelProps {
 type SettingsSection = 'models' | 'tools' | 'appearance' | 'controls';
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {
-  gemini: 'Gemini',
   nvidia: 'NVIDIA',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  groq: 'Groq',
-  deepseek: 'DeepSeek',
-  openrouter: 'OpenRouter',
-  mistral: 'Mistral',
-  xai: 'xAI',
-  ollama: 'Ollama',
 };
 
 export function SettingsPanel({
@@ -96,6 +92,7 @@ export function SettingsPanel({
   thinkingLevel,
   cursorSpeed,
   serverConfigured,
+  onRefreshProviders,
   onThemeChange,
   onFontChange,
   onWallpaperChange,
@@ -120,6 +117,12 @@ export function SettingsPanel({
   const [newModelId, setNewModelId] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [formError, setFormError] = useState('');
+  const [envReloading, setEnvReloading] = useState(false);
+  const [envCopied, setEnvCopied] = useState(false);
+  const [testState, setTestState] = useState<{ status: 'idle' | 'testing' | 'ok' | 'error'; message: string }>({
+    status: 'idle',
+    message: '',
+  });
 
   const [toolName, setToolName] = useState('');
   const [toolKind, setToolKind] = useState<AgentTool['kind']>('command');
@@ -326,14 +329,58 @@ export function SettingsPanel({
                     {t.settings.aiEngine}
                   </h2>
                   <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-3xl">
-                    Includes Google Gemini, NVIDIA NIM, OpenAI, Anthropic Claude, Groq, DeepSeek, OpenRouter, Mistral, xAI Grok, and local Ollama. Keys stay strictly inside AI Studio <strong>Settings &gt; Secrets</strong> or your local <code className="font-mono">.env</code> file.
+                    Powered exclusively by <strong>NVIDIA NIM</strong>. Add <code className="font-mono">NVIDIA_API_KEY</code> under <strong>Settings &gt; Secrets</strong> or in your local <code className="font-mono">.env</code> file next to <code className="font-mono">OpenAgent-Windows.exe</code>.
                   </p>
                 </div>
-                {serverConfigured !== null && (
-                  <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400 shrink-0">
-                    {configuredCount} / {providerStatuses.length} providers ready
-                  </span>
-                )}
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  {serverConfigured !== null && (
+                    <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400 mr-1">
+                      {configuredCount} / {providerStatuses.length} ready
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setEnvReloading(true);
+                      await onRefreshProviders(true);
+                      setEnvReloading(false);
+                    }}
+                    disabled={envReloading}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${envReloading ? 'animate-spin' : ''}`} />
+                    Reload .env
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setTestState({ status: 'testing', message: 'Testing...' });
+                      try {
+                        const res = await fetch('/api/agent/test-provider', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ provider, model }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data?.ok) {
+                          setTestState({ status: 'error', message: data?.error || 'Test failed' });
+                        } else {
+                          setTestState({ status: 'ok', message: `Connected (${data.latencyMs}ms)` });
+                        }
+                      } catch (err) {
+                        setTestState({
+                          status: 'error',
+                          message: err instanceof Error ? err.message : 'Test failed',
+                        });
+                      }
+                    }}
+                    disabled={testState.status === 'testing'}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900 disabled:opacity-50"
+                  >
+                    <Activity className="h-3.5 w-3.5" />
+                    Test Active
+                  </button>
+                </div>
               </div>
 
               {/* Provider Status Grid */}
@@ -382,13 +429,80 @@ export function SettingsPanel({
                 })}
               </div>
 
+              {testState.status !== 'idle' && (
+                <div
+                  className={`rounded-xl border px-4 py-2.5 text-xs ${
+                    testState.status === 'ok'
+                      ? 'border-emerald-300/70 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                      : testState.status === 'error'
+                      ? 'border-red-300/70 bg-red-500/10 text-red-700 dark:text-red-300'
+                      : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300'
+                  }`}
+                >
+                  {testState.message}
+                </div>
+              )}
+
               {activeStatus && !activeStatus.configured && (
                 <div className={`rounded-xl border px-4 py-3 text-xs leading-relaxed ${PROVIDER_BRANDS[activeStatus.id].borderSelected} ${PROVIDER_BRANDS[activeStatus.id].softBg} text-neutral-800 dark:text-neutral-200`}>
                   Active provider <strong className={PROVIDER_BRANDS[activeStatus.id].text}>{activeStatus.name}</strong> needs{' '}
                   <code className="font-mono">{activeStatus.envVar}</code> added under AI Studio{' '}
-                  <strong>Settings &gt; Secrets</strong> (or in your local <code className="font-mono">.env</code> file for the bridge).
+                  <strong>Settings &gt; Secrets</strong> (or in your local <code className="font-mono">.env</code> file next to <code className="font-mono">OpenAgent-Windows.exe</code>), then click <strong>Reload .env</strong>.
                 </div>
               )}
+
+              <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                    Setup template for desktop &amp; self-hosting (.env)
+                  </div>
+                  <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                    Download or copy the blank <code className="font-mono">.env</code> template, add your own provider key locally (or in <strong>Settings &gt; Secrets</strong>), and hit <strong>Reload .env</strong>.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const tpl = [
+                        '# Add your NVIDIA NIM API key here (keep this file private)',
+                        'NVIDIA_API_KEY=""',
+                      ].join('\n');
+                      try {
+                        await navigator.clipboard.writeText(tpl);
+                        setEnvCopied(true);
+                        setTimeout(() => setEnvCopied(false), 1800);
+                      } catch {
+                        // Ignore clipboard errors
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  >
+                    {envCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {envCopied ? 'Copied' : 'Copy .env'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tpl = [
+                        '# Add your NVIDIA NIM API key here (keep this file private)',
+                        'NVIDIA_API_KEY=""',
+                      ].join('\n');
+                      const blob = new Blob([tpl], { type: 'text/plain;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = '.env';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-xs font-medium hover:opacity-90"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download .env
+                  </button>
+                </div>
+              </div>
             </section>
 
             <section className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-5 sm:p-6 space-y-5">
@@ -403,7 +517,7 @@ export function SettingsPanel({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search models (NVIDIA, DeepSeek, GPT...)"
+                    placeholder="Search NVIDIA NIM models (Nemotron, Qwen, GLM...)"
                     className="w-full h-9 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 pl-9 pr-3 text-xs text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 outline-none"
                   />
                 </div>
@@ -551,15 +665,6 @@ export function SettingsPanel({
                       aria-label="AI provider"
                     >
                       <option value="nvidia">NVIDIA NIM</option>
-                      <option value="gemini">Google Gemini</option>
-                      <option value="openai">OpenAI</option>
-                      <option value="anthropic">Anthropic Claude</option>
-                      <option value="groq">Groq</option>
-                      <option value="deepseek">DeepSeek</option>
-                      <option value="openrouter">OpenRouter</option>
-                      <option value="mistral">Mistral AI</option>
-                      <option value="xai">xAI Grok</option>
-                      <option value="ollama">Ollama (Local)</option>
                     </select>
                   </div>
                   <input

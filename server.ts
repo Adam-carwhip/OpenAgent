@@ -4,9 +4,8 @@ import path from 'path';
 import dns from 'dns/promises';
 import net from 'net';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
 
-dotenv.config();
+dotenv.config(process.env.DOTENV_CONFIG_PATH ? { path: process.env.DOTENV_CONFIG_PATH } : undefined);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,67 +14,13 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
-type ProviderId =
-  | 'gemini'
-  | 'nvidia'
-  | 'openai'
-  | 'anthropic'
-  | 'groq'
-  | 'deepseek'
-  | 'openrouter'
-  | 'mistral'
-  | 'xai'
-  | 'ollama';
+type ProviderId = 'nvidia';
 
-const ALLOWED_PROVIDERS = new Set<ProviderId>([
-  'gemini',
-  'nvidia',
-  'openai',
-  'anthropic',
-  'groq',
-  'deepseek',
-  'openrouter',
-  'mistral',
-  'xai',
-  'ollama',
-]);
-const ALLOWED_GEMINI_MODELS = new Set(['gemini-helium', 'gemini-3.5-flash-lite']);
-const ALLOWED_THINKING = new Set(['minimal', 'low', 'medium', 'high']);
+const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const DEFAULT_NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 
-const OPENAI_COMPAT_CONFIG: Record<
-  Exclude<ProviderId, 'gemini' | 'anthropic' | 'ollama'>,
-  { envVar: string; baseUrl: string; useEnvBaseUrl?: string; supportsJsonObject?: boolean }
-> = {
-  nvidia: { envVar: 'NVIDIA_API_KEY', baseUrl: 'https://integrate.api.nvidia.com/v1' },
-  openai: {
-    envVar: 'OPENAI_API_KEY',
-    baseUrl: 'https://api.openai.com/v1',
-    useEnvBaseUrl: 'OPENAI_BASE_URL',
-    supportsJsonObject: true,
-  },
-  groq: { envVar: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1' },
-  deepseek: { envVar: 'DEEPSEEK_API_KEY', baseUrl: 'https://api.deepseek.com' },
-  openrouter: { envVar: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1' },
-  mistral: { envVar: 'MISTRAL_API_KEY', baseUrl: 'https://api.mistral.ai/v1' },
-  xai: { envVar: 'XAI_API_KEY', baseUrl: 'https://api.x.ai/v1' },
-};
-
-const DEFAULT_MODEL_BY_PROVIDER: Record<ProviderId, string> = {
-  gemini: 'gemini-helium',
-  nvidia: 'meta/llama-3.3-70b-instruct',
-  openai: 'gpt-4o-mini',
-  anthropic: 'claude-sonnet-4-20250514',
-  groq: 'llama-3.3-70b-versatile',
-  deepseek: 'deepseek-chat',
-  openrouter: 'deepseek/deepseek-chat',
-  mistral: 'mistral-large-latest',
-  xai: 'grok-3-mini',
-  ollama: 'llama3.2',
-};
-
-function normalizeProvider(raw?: unknown): ProviderId {
-  const val = String(raw || 'gemini').toLowerCase().trim() as ProviderId;
-  return ALLOWED_PROVIDERS.has(val) ? val : 'gemini';
+function normalizeProvider(_raw?: unknown): ProviderId {
+  return 'nvidia';
 }
 
 function sanitizeModelId(raw: unknown, fallback: string): string {
@@ -86,18 +31,8 @@ function sanitizeModelId(raw: unknown, fallback: string): string {
   return cleaned;
 }
 
-function getModel(requested?: string, provider: ProviderId = 'gemini'): string {
-  if (provider === 'gemini') {
-    if (requested && ALLOWED_GEMINI_MODELS.has(requested)) return requested;
-    return 'gemini-helium';
-  }
-  return sanitizeModelId(requested, DEFAULT_MODEL_BY_PROVIDER[provider]);
-}
-
-function getThinkingLevel(model: string, requested?: string): 'minimal' | 'low' | 'medium' | 'high' | undefined {
-  if (!requested || !ALLOWED_THINKING.has(requested)) return undefined;
-  if (model === 'gemini-3.5-flash-lite' && requested === 'high') return 'medium';
-  return requested as 'minimal' | 'low' | 'medium' | 'high';
+function getModel(requested?: string, _provider: ProviderId = 'nvidia'): string {
+  return sanitizeModelId(requested, DEFAULT_NVIDIA_MODEL);
 }
 
 function isEnvConfigured(name: string): boolean {
@@ -105,131 +40,38 @@ function isEnvConfigured(name: string): boolean {
   return Boolean(value && !value.startsWith('MY_'));
 }
 
-function getSafeBaseUrl(envVar: string, fallback: string): string {
-  const raw = process.env[envVar]?.trim();
-  if (!raw) return fallback;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return fallback;
-    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-  } catch {
-    return fallback;
-  }
-}
-
 function getProviderStatuses() {
   return [
-    { id: 'gemini', name: 'Google Gemini', envVar: 'GEMINI_API_KEY', configured: isEnvConfigured('GEMINI_API_KEY') },
     { id: 'nvidia', name: 'NVIDIA NIM', envVar: 'NVIDIA_API_KEY', configured: isEnvConfigured('NVIDIA_API_KEY') },
-    { id: 'openai', name: 'OpenAI', envVar: 'OPENAI_API_KEY', configured: isEnvConfigured('OPENAI_API_KEY') },
-    { id: 'anthropic', name: 'Anthropic Claude', envVar: 'ANTHROPIC_API_KEY', configured: isEnvConfigured('ANTHROPIC_API_KEY') },
-    { id: 'groq', name: 'Groq', envVar: 'GROQ_API_KEY', configured: isEnvConfigured('GROQ_API_KEY') },
-    { id: 'deepseek', name: 'DeepSeek', envVar: 'DEEPSEEK_API_KEY', configured: isEnvConfigured('DEEPSEEK_API_KEY') },
-    { id: 'openrouter', name: 'OpenRouter', envVar: 'OPENROUTER_API_KEY', configured: isEnvConfigured('OPENROUTER_API_KEY') },
-    { id: 'mistral', name: 'Mistral AI', envVar: 'MISTRAL_API_KEY', configured: isEnvConfigured('MISTRAL_API_KEY') },
-    { id: 'xai', name: 'xAI Grok', envVar: 'XAI_API_KEY', configured: isEnvConfigured('XAI_API_KEY') },
-    { id: 'ollama', name: 'Ollama (Local)', envVar: 'OLLAMA_BASE_URL', configured: isEnvConfigured('OLLAMA_BASE_URL'), localOnly: true },
   ];
 }
 
-function getProviderMissingError(provider: ProviderId): string {
-  const status = getProviderStatuses().find((p) => p.id === provider);
-  const envVar = status?.envVar ?? 'API_KEY';
-  return `${envVar} is not configured. Add it in AI Studio Settings > Secrets (or switch to a configured provider).`;
+function getProviderMissingError(): string {
+  return 'NVIDIA_API_KEY is not configured. Add it in AI Studio Settings > Secrets or your local .env file.';
 }
 
-function getGeminiClient(): GoogleGenAI | null {
-  if (!isEnvConfigured('GEMINI_API_KEY')) return null;
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY!,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-}
-
-async function callExternalProvider(opts: {
-  provider: Exclude<ProviderId, 'gemini'>;
+async function callNvidia(opts: {
   model: string;
   systemInstruction: string;
   prompt: string;
   expectJson?: boolean;
 }): Promise<string> {
-  const { provider, model, systemInstruction, prompt, expectJson } = opts;
+  const { model, systemInstruction, prompt, expectJson } = opts;
+  if (!isEnvConfigured('NVIDIA_API_KEY')) {
+    throw Object.assign(new Error(getProviderMissingError()), { statusCode: 503 });
+  }
   const sys = expectJson
     ? `${systemInstruction}\n\nIMPORTANT: Respond with ONLY a valid raw JSON object. Do not wrap in markdown fences or add commentary.`
     : systemInstruction;
 
-  if (provider !== 'anthropic' && provider !== 'ollama') {
-    const cfg = OPENAI_COMPAT_CONFIG[provider];
-    if (!isEnvConfigured(cfg.envVar)) {
-      throw Object.assign(new Error(getProviderMissingError(provider)), { statusCode: 503 });
-    }
-    const baseUrl = cfg.useEnvBaseUrl ? getSafeBaseUrl(cfg.useEnvBaseUrl, cfg.baseUrl) : cfg.baseUrl;
-
-    const resp = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env[cfg.envVar]!.trim()}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: prompt },
-        ],
-        ...(expectJson && cfg.supportsJsonObject ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    });
-    const json = (await resp.json().catch(() => ({}))) as {
-      error?: { message?: string };
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    if (!resp.ok) {
-      throw new Error(json?.error?.message || `${provider} returned HTTP ${resp.status}`);
-    }
-    return String(json?.choices?.[0]?.message?.content ?? '');
-  }
-
-  if (provider === 'anthropic') {
-    if (!isEnvConfigured('ANTHROPIC_API_KEY')) {
-      throw Object.assign(new Error(getProviderMissingError('anthropic')), { statusCode: 503 });
-    }
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY!.trim(),
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 4096,
-        system: sys,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    });
-    const json = (await resp.json().catch(() => ({}))) as {
-      error?: { message?: string };
-      content?: Array<{ type?: string; text?: string }>;
-    };
-    if (!resp.ok) {
-      throw new Error(json?.error?.message || `anthropic returned HTTP ${resp.status}`);
-    }
-    return (json?.content ?? [])
-      .filter((b) => b.type === 'text' && b.text)
-      .map((b) => b.text)
-      .join('\n');
-  }
-
-  // Ollama local HTTP endpoint
-  const ollamaUrl = getSafeBaseUrl('OLLAMA_BASE_URL', 'http://127.0.0.1:11434');
-  const resp = await fetch(`${ollamaUrl}/api/chat`, {
+  const resp = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${process.env.NVIDIA_API_KEY!.trim()}`,
+    },
     body: JSON.stringify({
       model,
-      stream: false,
-      ...(expectJson ? { format: 'json' } : {}),
       messages: [
         { role: 'system', content: sys },
         { role: 'user', content: prompt },
@@ -237,13 +79,13 @@ async function callExternalProvider(opts: {
     }),
   });
   const json = (await resp.json().catch(() => ({}))) as {
-    error?: string;
-    message?: { content?: string };
+    error?: { message?: string };
+    choices?: Array<{ message?: { content?: string } }>;
   };
   if (!resp.ok) {
-    throw new Error(json?.error || `ollama returned HTTP ${resp.status}`);
+    throw new Error(json?.error?.message || `NVIDIA NIM returned HTTP ${resp.status}`);
   }
-  return String(json?.message?.content ?? '');
+  return String(json?.choices?.[0]?.message?.content ?? '');
 }
 
 function parseJsonSafe<T>(text: string | undefined, fallback: T): T {
@@ -463,26 +305,98 @@ async function createServer() {
     const providers = getProviderStatuses();
     res.json({
       configured: providers.some((p) => p.configured),
-      defaultProvider: 'gemini',
-      defaultModel: 'gemini-helium',
+      defaultProvider: 'nvidia',
+      defaultModel: DEFAULT_NVIDIA_MODEL,
       providers,
       models: [
         {
-          id: 'gemini-helium',
-          provider: 'gemini',
-          name: 'Gemini Helium',
-          descriptionEn: 'Balanced reasoning, coding, search grounding, and multimodal tasks.',
-          defaultThinking: 'low',
+          id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+          provider: 'nvidia',
+          name: 'Nemotron 3.5 Lightning 30B',
+          descriptionEn: 'Fast general coding, agent loops, and reasoning hosted on NVIDIA NIM.',
         },
         {
-          id: 'gemini-3.5-flash-lite',
-          provider: 'gemini',
-          name: 'Gemini Flash Lite',
-          descriptionEn: 'Ultra-fast lightweight planning and quick edits.',
-          defaultThinking: 'minimal',
+          id: 'nvidia/nemotron-3-ultra-550b-a55b',
+          provider: 'nvidia',
+          name: 'Nemotron 3 Ultra 550B',
+          descriptionEn: 'Frontier large-scale reasoning and architecture model on NVIDIA NIM.',
+        },
+        {
+          id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+          provider: 'nvidia',
+          name: 'Nemotron 3 Nano Reasoning',
+          descriptionEn: 'Compact multi-step reasoning model hosted on NVIDIA NIM.',
+        },
+        {
+          id: 'qwen/qwen4-35b-a3b',
+          provider: 'nvidia',
+          name: 'Qwen 4 35B (NVIDIA)',
+          descriptionEn: 'High-accuracy multilingual and coding assistant on NVIDIA NIM.',
+        },
+        {
+          id: 'z-ai/glm-5.3-flash',
+          provider: 'nvidia',
+          name: 'GLM 5.3 Flash (NVIDIA)',
+          descriptionEn: 'Ultra-fast agentic & code generation model served via NVIDIA NIM.',
+        },
+        {
+          id: 'minimaxai/minimax-m3.1-flash',
+          provider: 'nvidia',
+          name: 'MiniMax M3.1 Flash (NVIDIA)',
+          descriptionEn: 'Fast balanced chat and tool-calling model hosted on NVIDIA NIM.',
+        },
+        {
+          id: 'google/gemma-3-12b-it',
+          provider: 'nvidia',
+          name: 'Gemma 3 12B (NVIDIA)',
+          descriptionEn: 'Lightweight open-weights instruction model served via NVIDIA NIM.',
+        },
+        {
+          id: 'moonshotai/kimi-k3.1-pro',
+          provider: 'nvidia',
+          name: 'Kimi K3.1 Pro (NVIDIA)',
+          descriptionEn: 'Deep long-context reasoning and planning model on NVIDIA NIM.',
         },
       ],
     });
+  });
+
+  app.post('/api/agent/reload-env', (_req, res) => {
+    try {
+      const envPath = process.env.DOTENV_CONFIG_PATH || path.resolve(process.cwd(), '.env');
+      dotenv.config({ path: envPath, override: true });
+      const providers = getProviderStatuses();
+      res.json({
+        reloaded: true,
+        configured: providers.some((p) => p.configured),
+        providers,
+      });
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to reload .env' });
+    }
+  });
+
+  app.post('/api/agent/test-provider', async (req, res) => {
+    const provider = normalizeProvider(req.body?.provider);
+    const model = getModel(req.body?.model, provider);
+    const started = Date.now();
+    try {
+      await callNvidia({
+        model,
+        systemInstruction: 'Reply with OK only.',
+        prompt: 'ping',
+      });
+      res.json({ ok: true, provider, model, latencyMs: Date.now() - started });
+    } catch (err: unknown) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      res.status(status).json({
+        ok: false,
+        provider,
+        model,
+        latencyMs: Date.now() - started,
+        error: err instanceof Error ? err.message : 'NVIDIA NIM test failed',
+      });
+    }
   });
 
   app.post('/api/agent/plan', async (req, res) => {
@@ -491,7 +405,6 @@ async function createServer() {
       const vibeMode = Boolean(req.body?.vibeMode);
       const provider = normalizeProvider(req.body?.provider);
       const model = getModel(req.body?.model, provider);
-      const thinkingLevel = getThinkingLevel(model, req.body?.thinkingLevel ?? 'low');
       const activeSkills: Array<{ name?: string; instruction?: string }> = Array.isArray(req.body?.activeSkills)
         ? req.body.activeSkills.slice(0, 12)
         : [];
@@ -551,68 +464,12 @@ Provide 1 to 6 concrete "osActions" that the local desktop bridge (or browser qu
 Return JSON with keys: category, title, summary, actionQuery, appToOpen, steps (array of {label, target}), osActions (array of {type, value, label}).
 Write all human-readable labels and summary in concise English.${skillBlock}`;
 
-      let outputText = '';
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: prompt,
-          generation_config: thinkingLevel ? { thinking_level: thinkingLevel } : undefined,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                category: { type: 'string', enum: ['desktop', 'search', 'media', 'chat'] },
-                title: { type: 'string' },
-                summary: { type: 'string' },
-                actionQuery: { type: 'string' },
-                appToOpen: { type: 'string' },
-                steps: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      label: { type: 'string' },
-                      target: { type: 'string', enum: ['chat', 'browser', 'timeline', 'desktop'] },
-                    },
-                    required: ['label', 'target'],
-                  },
-                },
-                osActions: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      type: { type: 'string', enum: ['open_url', 'open_app', 'run_command', 'write_file', 'type_text', 'move_mouse', 'click'] },
-                      value: { type: 'string' },
-                      label: { type: 'string' },
-                    },
-                    required: ['type', 'value', 'label'],
-                  },
-                },
-              },
-              required: ['category', 'title', 'summary', 'actionQuery', 'steps', 'osActions'],
-            },
-          },
-        });
-        outputText = interaction.output_text ?? '';
-      } else {
-        outputText = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction,
-          prompt,
-          expectJson: true,
-        });
-      }
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt,
+        expectJson: true,
+      });
 
       const data = parseJsonSafe(outputText, {
         category: 'chat' as const,
@@ -657,45 +514,11 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
         'You are OpenAgent built-in AI Browser assistant. Return clear, scannable notes with concise headings and bullets.';
 
       const sources: Array<{ url: string; title?: string }> = [];
-      let summary = '';
-
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: prompt,
-          tools: isUrl ? [{ type: 'url_context' }] : [{ type: 'google_search' }],
-        });
-        const seen = new Set<string>();
-        for (const step of interaction.steps ?? []) {
-          if (step.type === 'model_output') {
-            for (const block of step.content ?? []) {
-              if (block.type === 'text') {
-                for (const ann of block.annotations ?? []) {
-                  if (ann.type === 'url_citation' && ann.url && !seen.has(ann.url)) {
-                    seen.add(ann.url);
-                    sources.push({ url: ann.url, title: ann.title });
-                  }
-                }
-              }
-            }
-          }
-        }
-        summary = interaction.output_text ?? '';
-      } else {
-        summary = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction: `${systemInstruction} Note: Live web fetching/Google Search grounding is only active on Gemini, so provide your best structured guidance and note any uncertainty.`,
-          prompt,
-        });
-      }
+      const summary = await callNvidia({
+        model,
+        systemInstruction: `${systemInstruction} Note: Use the built-in Live Web / Reader / Search tabs for live page fetching and open-web results; provide your best structured briefing and flag anything that should be verified live.`,
+        prompt,
+      });
 
       res.json({
         mode: isUrl ? 'url' : 'search',
@@ -722,47 +545,12 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
       }
 
       const sources: Array<{ url: string; title?: string }> = [];
-      let answer = '';
-
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction:
-            'You are OpenAgent Research Agent. Use Google Search to answer accurately, clearly, and concisely in clear English. Structure the answer with short paragraphs and bullet points when helpful.',
-          input: query,
-          tools: [{ type: 'google_search' }],
-        });
-        const seen = new Set<string>();
-        for (const step of interaction.steps ?? []) {
-          if (step.type === 'model_output') {
-            for (const block of step.content ?? []) {
-              if (block.type === 'text') {
-                for (const ann of block.annotations ?? []) {
-                  if (ann.type === 'url_citation' && ann.url && !seen.has(ann.url)) {
-                    seen.add(ann.url);
-                    sources.push({ url: ann.url, title: ann.title });
-                  }
-                }
-              }
-            }
-          }
-        }
-        answer = interaction.output_text ?? '';
-      } else {
-        answer = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction:
-            'You are OpenAgent Research Agent. Answer accurately, clearly, and concisely in clear English. Note: live Google Search grounding is available when Gemini is selected.',
-          prompt: query,
-        });
-      }
+      const answer = await callNvidia({
+        model,
+        systemInstruction:
+          'You are OpenAgent Research Agent powered by NVIDIA NIM. Answer accurately, clearly, and concisely in clear English.',
+        prompt: query,
+      });
 
       res.json({ answer, sources });
     } catch (err: unknown) {
@@ -781,7 +569,6 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
       const errorLog = String(req.body?.errorLog ?? '').trim();
       const provider = normalizeProvider(req.body?.provider);
       const model = getModel(req.body?.model, provider);
-      const thinkingLevel = getThinkingLevel(model, req.body?.thinkingLevel ?? 'medium');
 
       if (!goal && mode === 'generate') {
         res.status(400).json({ error: 'Please describe the app to build.' });
@@ -813,54 +600,12 @@ Do NOT include external scripts, CDNs, or network fetches inside generated code.
 Return JSON with keys: explanation, terminalSummary, files (array of {name, language: "html"|"css"|"javascript", content}).
 Write "explanation" and "terminalSummary" in concise English.`;
 
-      let outputText = '';
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: userPrompt,
-          generation_config: thinkingLevel ? { thinking_level: thinkingLevel } : undefined,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                explanation: { type: 'string' },
-                terminalSummary: { type: 'string' },
-                files: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      name: { type: 'string' },
-                      language: { type: 'string', enum: ['html', 'css', 'javascript'] },
-                      content: { type: 'string' },
-                    },
-                    required: ['name', 'language', 'content'],
-                  },
-                },
-              },
-              required: ['explanation', 'terminalSummary', 'files'],
-            },
-          },
-        });
-        outputText = interaction.output_text ?? '';
-      } else {
-        outputText = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction,
-          prompt: userPrompt,
-          expectJson: true,
-        });
-      }
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt: userPrompt,
+        expectJson: true,
+      });
 
       const parsed = parseJsonSafe(outputText, {
         explanation: '',
@@ -902,58 +647,12 @@ Keep captions punchy and readable. Choose filterPreset from: "original", "monoch
 Return JSON with keys: title, aspectRatio ("16:9"|"9:16"|"1:1"), filterPreset, summary, clips (array of {label, startSec, endSec, caption, transition, audioCue}).
 Write all labels, captions, transitions, and voiceover notes in English.`;
 
-      let outputText = '';
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: prompt,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                title: { type: 'string' },
-                aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'] },
-                filterPreset: { type: 'string', enum: ['original', 'monochrome', 'noir', 'fade'] },
-                summary: { type: 'string' },
-                clips: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      label: { type: 'string' },
-                      startSec: { type: 'number' },
-                      endSec: { type: 'number' },
-                      caption: { type: 'string' },
-                      transition: { type: 'string' },
-                      audioCue: { type: 'string' },
-                    },
-                    required: ['label', 'startSec', 'endSec', 'caption', 'transition', 'audioCue'],
-                  },
-                },
-              },
-              required: ['title', 'aspectRatio', 'filterPreset', 'summary', 'clips'],
-            },
-          },
-        });
-        outputText = interaction.output_text ?? '';
-      } else {
-        outputText = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction,
-          prompt,
-          expectJson: true,
-        });
-      }
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt,
+        expectJson: true,
+      });
 
       const parsed = parseJsonSafe(outputText, {
         title: prompt.slice(0, 40),
@@ -1003,59 +702,12 @@ Return ONLY valid JSON with keys:
 - "commands": array of safe developer terminal commands to test/build/run (strings)
 Keep copy crisp and technical.`;
 
-      let outputText = '';
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: inputText.slice(0, 24000),
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                title: { type: 'string' },
-                summary: { type: 'string' },
-                findings: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      severity: { type: 'string', enum: ['critical', 'high', 'medium', 'low', 'info'] },
-                      title: { type: 'string' },
-                      detail: { type: 'string' },
-                      fix: { type: 'string' },
-                    },
-                    required: ['severity', 'title', 'detail', 'fix'],
-                  },
-                },
-                code: { type: 'string' },
-                commands: {
-                  type: 'array',
-                  items: { type: 'string' },
-                },
-              },
-              required: ['title', 'summary', 'findings', 'code', 'commands'],
-            },
-          },
-        });
-        outputText = interaction.output_text ?? '';
-      } else {
-        outputText = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction,
-          prompt: inputText.slice(0, 24000),
-          expectJson: true,
-        });
-      }
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt: inputText.slice(0, 24000),
+        expectJson: true,
+      });
 
       const parsed = parseJsonSafe(outputText, {
         title: mode === 'build' ? 'Prototype Ready' : 'Analysis Complete',
@@ -1121,46 +773,12 @@ Return ONLY valid JSON with keys:
 - "renderCommand": single command to preview or render the final MP4 output
 - "cameraAndStyleNotes": array of 3-5 concise directing notes (typography, color palette, motion easing, audio cues)`;
 
-      let outputText = '';
-      if (provider === 'gemini') {
-        const ai = getGeminiClient();
-        if (!ai) {
-          res.status(503).json({ error: getProviderMissingError('gemini') });
-          return;
-        }
-        const interaction = await ai.interactions.create({
-          model,
-          store: false,
-          system_instruction: systemInstruction,
-          input: `Video brief (${aspectRatio}, ${resolution} / ${dims}, ${fps}fps, ${durationSec}s):\n${prompt}`,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: {
-              type: 'object',
-              properties: {
-                title: { type: 'string' },
-                summary: { type: 'string' },
-                filename: { type: 'string' },
-                code: { type: 'string' },
-                installCommands: { type: 'array', items: { type: 'string' } },
-                renderCommand: { type: 'string' },
-                cameraAndStyleNotes: { type: 'array', items: { type: 'string' } },
-              },
-              required: ['title', 'summary', 'filename', 'code', 'installCommands', 'renderCommand', 'cameraAndStyleNotes'],
-            },
-          },
-        });
-        outputText = interaction.output_text ?? '';
-      } else {
-        outputText = await callExternalProvider({
-          provider,
-          model,
-          systemInstruction,
-          prompt: `Video brief (${aspectRatio}, ${resolution} / ${dims}, ${fps}fps, ${durationSec}s):\n${prompt}`,
-          expectJson: true,
-        });
-      }
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt: `Video brief (${aspectRatio}, ${resolution} / ${dims}, ${fps}fps, ${durationSec}s):\n${prompt}`,
+        expectJson: true,
+      });
 
       const parsed = parseJsonSafe(outputText, {
         title: 'Pro Video Project',

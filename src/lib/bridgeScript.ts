@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const PORT = Number(process.env.OPENAGENT_BRIDGE_PORT || 4747);
-const PROVIDER = process.env.OPENAGENT_PROVIDER || 'gemini';
+const PROVIDER = process.env.OPENAGENT_PROVIDER || 'nvidia';
 const WORKSPACE_DIR = path.resolve(process.cwd(), 'openagent-workspace');
 if (!fs.existsSync(WORKSPACE_DIR)) fs.mkdirSync(WORKSPACE_DIR, { recursive: true });
 
@@ -287,8 +287,8 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 `;
 
-export const COMPANION_ENV_EXAMPLE = `# Choose your preferred provider locally: gemini | nvidia | openai | anthropic | groq | deepseek | openrouter | mistral | xai | ollama
-OPENAGENT_PROVIDER="gemini"
+export const COMPANION_ENV_EXAMPLE = `# NVIDIA NIM configuration
+OPENAGENT_PROVIDER="nvidia"
 OPENAGENT_BRIDGE_PORT="4747"
 
 # Set only the API keys you want to use locally on your computer

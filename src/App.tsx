@@ -109,14 +109,21 @@ export default function App() {
   const [customWallpaper, setCustomWallpaper] = useState<string>(saved.customWallpaper ?? '');
   const [wallpaperDim, setWallpaperDim] = useState<WallpaperDim>(saved.wallpaperDim ?? 'medium');
   const [cyperIntroKey, setCyperIntroKey] = useState<number | null>(null);
-  const [provider, setProvider] = useState<ProviderId>(saved.provider ?? 'gemini');
-  const [model, setModel] = useState<ModelId>(saved.model ?? 'gemini-helium');
+  const [provider, setProvider] = useState<ProviderId>('nvidia');
+  const [model, setModel] = useState<ModelId>(() => {
+    if (saved.provider === 'nvidia' && saved.model && DEFAULT_MODEL_PROFILES.some((p) => p.model === saved.model)) {
+      return saved.model;
+    }
+    return 'nvidia/nemotron-3.5-lightning-30b-a3b';
+  });
   const [modelProfiles, setModelProfiles] = useState<AiModelProfile[]>(() => {
     if (!Array.isArray(saved.modelProfiles) || saved.modelProfiles.length === 0) {
       return DEFAULT_MODEL_PROFILES;
     }
     const existingIds = new Set(DEFAULT_MODEL_PROFILES.map((p) => p.id));
-    const customSaved = saved.modelProfiles.filter((p) => p.custom && !existingIds.has(p.id));
+    const customSaved = saved.modelProfiles.filter(
+      (p) => p.custom && (p.provider as string) === 'nvidia' && !existingIds.has(p.id)
+    );
     return [...DEFAULT_MODEL_PROFILES, ...customSaved];
   });
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>(DEFAULT_PROVIDER_STATUSES);
@@ -214,19 +221,28 @@ export default function App() {
     }
   }, [remotePairCode, theme, fontId, wallpaper, customWallpaper, wallpaperDim, provider, model, modelProfiles, thinkingLevel, cursorSpeed, vibeMode, permissions, showPermissions, mediaProject, messages, skills, plugins, tools]);
 
-  useEffect(() => {
-    fetch('/api/agent/models')
-      .then((r) => r.json())
-      .then((data) => {
-        if (typeof data?.configured === 'boolean') {
-          setServerConfigured(data.configured);
-        }
-        if (Array.isArray(data?.providers)) {
-          setProviderStatuses(data.providers as ProviderStatus[]);
-        }
-      })
-      .catch(() => setServerConfigured(false));
+  const refreshProviders = useCallback(async (reloadEnvFile = false) => {
+    try {
+      const res = reloadEnvFile
+        ? await fetch('/api/agent/reload-env', { method: 'POST' })
+        : await fetch('/api/agent/models');
+      const data = await res.json();
+      if (typeof data?.configured === 'boolean') {
+        setServerConfigured(data.configured);
+      }
+      if (Array.isArray(data?.providers)) {
+        setProviderStatuses(data.providers as ProviderStatus[]);
+      }
+      return { ok: res.ok, count: Array.isArray(data?.providers) ? data.providers.filter((p: ProviderStatus) => p.configured).length : 0 };
+    } catch {
+      setServerConfigured(false);
+      return { ok: false, count: 0 };
+    }
   }, []);
+
+  useEffect(() => {
+    void refreshProviders(false);
+  }, [refreshProviders]);
 
   const checkBridge = useCallback(async () => {
     try {
@@ -790,6 +806,7 @@ export default function App() {
             thinkingLevel={thinkingLevel}
             cursorSpeed={cursorSpeed}
             serverConfigured={serverConfigured}
+            onRefreshProviders={refreshProviders}
             onThemeChange={setTheme}
             onFontChange={setFontId}
             onWallpaperChange={setWallpaper}

@@ -1,12 +1,17 @@
-const { app, BrowserWindow, shell, dialog } = require('electron');
+const { app, BrowserWindow, shell, dialog, Menu } = require('electron');
 const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
 const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+
+app.setName('OpenAgent');
 
 let mainWindow = null;
 let startupErrorShown = false;
+let activeServerPort = 3000;
+let activeEnvFile = '';
 
 function writeStartupLog(message) {
   try {
@@ -47,13 +52,165 @@ function getFreePort(preferred = 3000) {
   });
 }
 
+const DEFAULT_ENV_TEMPLATE = `# OpenAgent local NVIDIA NIM configuration (stored only on this PC)
+NVIDIA_API_KEY=""
+`;
+
+function getStandardEnvPath() {
+  return path.join(app.getPath('appData'), 'OpenAgent', '.env');
+}
+
 function resolveEnvFile() {
   const candidates = [
     path.join(path.dirname(process.execPath), '.env'),
-    path.join(app.getPath('userData'), '.env'),
+    getStandardEnvPath(),
     path.join(app.getAppPath(), '.env'),
   ];
-  return candidates.find((file) => fs.existsSync(file)) || '';
+  const existing = candidates.find((file) => fs.existsSync(file));
+  if (existing) return existing;
+
+  try {
+    const userEnvPath = getStandardEnvPath();
+    fs.mkdirSync(path.dirname(userEnvPath), { recursive: true });
+    fs.writeFileSync(userEnvPath, DEFAULT_ENV_TEMPLATE, 'utf8');
+    return userEnvPath;
+  } catch {
+    return '';
+  }
+}
+
+function hasNvidiaKeyInEnvFile(envFile) {
+  if (process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim() && !process.env.NVIDIA_API_KEY.trim().startsWith('MY_')) {
+    return true;
+  }
+  if (!envFile || !fs.existsSync(envFile)) return false;
+  try {
+    const content = fs.readFileSync(envFile, 'utf8');
+    const match = content.match(/^NVIDIA_API_KEY=(.*)$/m);
+    if (!match) return false;
+    const val = match[1].trim().replace(/^["']|["']$/g, '').trim();
+    return Boolean(val && !val.startsWith('MY_'));
+  } catch {
+    return false;
+  }
+}
+
+function reloadServerEnv() {
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: activeServerPort,
+        path: '/api/agent/reload-env',
+        method: 'POST',
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch {
+            resolve({ reloaded: false });
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve({ reloaded: false }));
+    req.end();
+  });
+}
+
+function launchSetupWizard() {
+  const scriptPath = path.join(app.getAppPath(), 'electron', 'setup-api.ps1');
+  const targetEnv = activeEnvFile || getStandardEnvPath();
+  if (!fs.existsSync(scriptPath)) {
+    if (activeEnvFile) shell.openPath(activeEnvFile);
+    return;
+  }
+  if (process.platform === 'win32') {
+    const child = spawn(
+      'cmd.exe',
+      ['/c', 'start', 'OpenAgent NVIDIA NIM Setup', 'powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-EnvFile', targetEnv],
+      { detached: true, stdio: 'ignore' }
+    );
+    child.unref();
+  } else if (activeEnvFile) {
+    shell.openPath(activeEnvFile);
+  }
+}
+
+async function promptForMissingKeyIfNeeded() {
+  if (hasNvidiaKeyInEnvFile(activeEnvFile)) return;
+  const result = await dialog.showMessageBox(mainWindow || undefined, {
+    type: 'info',
+    title: 'NVIDIA NIM Setup',
+    message: 'NVIDIA_API_KEY is not set yet.',
+    detail: `You only need to configure it once on this PC.\n\nFile:\n${activeEnvFile || getStandardEnvPath()}\n\nAfter saving your key, use "API Key > Reload .env" (or click Reload .env in Settings).`,
+    buttons: ['Open Setup Wizard', 'Open .env File', 'Later'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  if (result.response === 0) {
+    launchSetupWizard();
+  } else if (result.response === 1 && activeEnvFile) {
+    shell.openPath(activeEnvFile);
+  }
+}
+
+function buildAppMenu() {
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'API Key',
+      submenu: [
+        {
+          label: 'Run NVIDIA Setup Wizard',
+          click: () => launchSetupWizard(),
+        },
+        {
+          label: 'Open .env File',
+          click: () => {
+            const target = activeEnvFile || resolveEnvFile();
+            if (target) shell.openPath(target);
+          },
+        },
+        {
+          label: 'Open .env Folder',
+          click: () => {
+            const target = activeEnvFile || resolveEnvFile();
+            if (target) shell.showItemInFolder(target);
+          },
+        },
+        { type: 'separator' },
+        {
+          label: 'Reload .env',
+          click: async () => {
+            const data = await reloadServerEnv();
+            dialog.showMessageBox(mainWindow || undefined, {
+              type: data?.configured ? 'info' : 'warning',
+              title: 'OpenAgent',
+              message: data?.configured
+                ? 'NVIDIA_API_KEY loaded successfully.'
+                : 'NVIDIA_API_KEY is still empty or invalid.',
+              buttons: ['OK'],
+            });
+            mainWindow?.webContents.reload();
+          },
+        },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        { role: 'togglefullscreen' },
+        { type: 'separator' },
+        { role: 'toggleDevTools' },
+      ],
+    },
+  ]);
+  Menu.setApplicationMenu(menu);
 }
 
 function waitForServer(url, timeoutMs = 20000) {
@@ -84,6 +241,8 @@ async function startInProcessServer(port) {
   const serverEntry = path.join(appRoot, 'dist-server', 'server.mjs');
   const distDir = path.join(appRoot, 'dist');
   const envFile = resolveEnvFile();
+  activeEnvFile = envFile;
+  activeServerPort = port;
 
   if (!fs.existsSync(serverEntry)) {
     throw new Error(`Missing bundled server file: ${serverEntry}`);
@@ -110,6 +269,7 @@ async function createWindow() {
 
   await startInProcessServer(port);
   await waitForServer(url);
+  buildAppMenu();
 
   mainWindow = new BrowserWindow({
     width: 1360,
@@ -118,7 +278,7 @@ async function createWindow() {
     minHeight: 640,
     show: false,
     title: 'OpenAgent',
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     backgroundColor: '#0b0b0c',
     webPreferences: {
       nodeIntegration: false,
@@ -129,6 +289,7 @@ async function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
+    promptForMissingKeyIfNeeded().catch((err) => writeStartupLog(`Prompt error: ${err?.message || err}`));
   });
 
   mainWindow.webContents.on('did-fail-load', (_event, code, desc) => {

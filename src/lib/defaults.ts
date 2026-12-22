@@ -138,282 +138,67 @@ export const DEFAULT_TOOLS: AgentTool[] = [
 ];
 
 export const DEFAULT_PROVIDER_STATUSES: ProviderStatus[] = [
-  { id: 'gemini', name: 'Google Gemini', envVar: 'GEMINI_API_KEY', configured: false },
   { id: 'nvidia', name: 'NVIDIA NIM', envVar: 'NVIDIA_API_KEY', configured: false },
-  { id: 'openai', name: 'OpenAI', envVar: 'OPENAI_API_KEY', configured: false },
-  { id: 'anthropic', name: 'Anthropic Claude', envVar: 'ANTHROPIC_API_KEY', configured: false },
-  { id: 'groq', name: 'Groq', envVar: 'GROQ_API_KEY', configured: false },
-  { id: 'deepseek', name: 'DeepSeek', envVar: 'DEEPSEEK_API_KEY', configured: false },
-  { id: 'openrouter', name: 'OpenRouter', envVar: 'OPENROUTER_API_KEY', configured: false },
-  { id: 'mistral', name: 'Mistral AI', envVar: 'MISTRAL_API_KEY', configured: false },
-  { id: 'xai', name: 'xAI Grok', envVar: 'XAI_API_KEY', configured: false },
-  { id: 'ollama', name: 'Ollama (Local)', envVar: 'OLLAMA_BASE_URL', configured: false, localOnly: true },
 ];
 
 export const DEFAULT_MODEL_PROFILES: AiModelProfile[] = [
-  // Google Gemini
-  {
-    id: 'gemini:gemini-helium',
-    provider: 'gemini',
-    model: 'gemini-helium',
-    label: 'Gemini Helium',
-    description: 'Balanced reasoning, coding, game architecture, live search grounding, and URL reading.',
-  },
-  {
-    id: 'gemini:gemini-3.5-flash-lite',
-    provider: 'gemini',
-    model: 'gemini-3.5-flash-lite',
-    label: 'Gemini Flash Lite',
-    description: 'Ultra-fast lightweight responses for quick edits and planning.',
-  },
 
   // NVIDIA NIM
   {
-    id: 'nvidia:meta/llama-3.3-70b-instruct',
+    id: 'nvidia:nvidia/nemotron-3.5-lightning-30b-a3b',
     provider: 'nvidia',
-    model: 'meta/llama-3.3-70b-instruct',
-    label: 'Llama 3.3 70B (NVIDIA)',
-    description: 'Fast general coding and reasoning hosted on NVIDIA NIM.',
+    model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    label: 'Nemotron 3.5 Lightning 30B',
+    description: 'Fast general coding, agent loops, and reasoning hosted on NVIDIA NIM.',
   },
   {
-    id: 'nvidia:nvidia/llama-3.1-nemotron-70b-instruct',
+    id: 'nvidia:nvidia/nemotron-3-ultra-550b-a55b',
     provider: 'nvidia',
-    model: 'nvidia/llama-3.1-nemotron-70b-instruct',
-    label: 'Nemotron 70B Instruct',
-    description: 'NVIDIA-tuned instruction following and helpful reasoning.',
+    model: 'nvidia/nemotron-3-ultra-550b-a55b',
+    label: 'Nemotron 3 Ultra 550B',
+    description: 'Frontier large-scale reasoning and architecture model on NVIDIA NIM.',
   },
   {
-    id: 'nvidia:deepseek-ai/deepseek-r1',
+    id: 'nvidia:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
     provider: 'nvidia',
-    model: 'deepseek-ai/deepseek-r1',
-    label: 'DeepSeek R1 (NVIDIA)',
-    description: 'Heavy multi-step reasoning hosted on NVIDIA NIM.',
+    model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+    label: 'Nemotron 3 Nano Reasoning',
+    description: 'Compact multi-step reasoning model hosted on NVIDIA NIM.',
   },
   {
-    id: 'nvidia:deepseek-ai/deepseek-v3',
+    id: 'nvidia:qwen/qwen4-35b-a3b',
     provider: 'nvidia',
-    model: 'deepseek-ai/deepseek-v3',
-    label: 'DeepSeek V3 (NVIDIA)',
-    description: 'High-accuracy coding and architecture model on NVIDIA NIM.',
+    model: 'qwen/qwen4-35b-a3b',
+    label: 'Qwen 4 35B (NVIDIA)',
+    description: 'High-accuracy multilingual and coding assistant on NVIDIA NIM.',
   },
   {
-    id: 'nvidia:qwen/qwen2.5-coder-32b-instruct',
+    id: 'nvidia:z-ai/glm-5.3-flash',
     provider: 'nvidia',
-    model: 'qwen/qwen2.5-coder-32b-instruct',
-    label: 'Qwen 2.5 Coder 32B',
-    description: 'Specialized coding assistant for Rust, C++, JS, and games.',
+    model: 'z-ai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash (NVIDIA)',
+    description: 'Ultra-fast agentic & code generation model served via NVIDIA NIM.',
   },
   {
-    id: 'nvidia:meta/llama-3.1-405b-instruct',
+    id: 'nvidia:minimaxai/minimax-m3.1-flash',
     provider: 'nvidia',
-    model: 'meta/llama-3.1-405b-instruct',
-    label: 'Llama 3.1 405B',
-    description: 'Frontier open-weights model served via NVIDIA NIM.',
+    model: 'minimaxai/minimax-m3.1-flash',
+    label: 'MiniMax M3.1 Flash (NVIDIA)',
+    description: 'Fast balanced chat and tool-calling model hosted on NVIDIA NIM.',
   },
   {
-    id: 'nvidia:mistralai/mixtral-8x22b-instruct-v0.1',
+    id: 'nvidia:google/gemma-3-12b-it',
     provider: 'nvidia',
-    model: 'mistralai/mixtral-8x22b-instruct-v0.1',
-    label: 'Mixtral 8x22B',
-    description: 'Mixture-of-experts model for fast multilingual & code tasks.',
-  },
-
-  // OpenAI
-  {
-    id: 'openai:gpt-4o',
-    provider: 'openai',
-    model: 'gpt-4o',
-    label: 'GPT-4o',
-    description: 'OpenAI flagship multimodal & coding model.',
+    model: 'google/gemma-3-12b-it',
+    label: 'Gemma 3 12B (NVIDIA)',
+    description: 'Lightweight open-weights instruction model served via NVIDIA NIM.',
   },
   {
-    id: 'openai:gpt-4.1',
-    provider: 'openai',
-    model: 'gpt-4.1',
-    label: 'GPT-4.1',
-    description: 'High-precision coding and long-context instruction following.',
-  },
-  {
-    id: 'openai:gpt-4o-mini',
-    provider: 'openai',
-    model: 'gpt-4o-mini',
-    label: 'GPT-4o mini',
-    description: 'Fast, low-cost OpenAI model for everyday automation.',
-  },
-  {
-    id: 'openai:o3-mini',
-    provider: 'openai',
-    model: 'o3-mini',
-    label: 'o3-mini',
-    description: 'Compact reasoning model for algorithms and debugging.',
-  },
-
-  // Anthropic Claude
-  {
-    id: 'anthropic:claude-sonnet-4-20250514',
-    provider: 'anthropic',
-    model: 'claude-sonnet-4-20250514',
-    label: 'Claude Sonnet 4',
-    description: 'Strong software engineering, Rust/C++ refactoring, and planning.',
-  },
-  {
-    id: 'anthropic:claude-3-5-haiku-latest',
-    provider: 'anthropic',
-    model: 'claude-3-5-haiku-latest',
-    label: 'Claude 3.5 Haiku',
-    description: 'Snappy low-latency Claude model for fast commands.',
-  },
-
-  // Groq
-  {
-    id: 'groq:llama-3.3-70b-versatile',
-    provider: 'groq',
-    model: 'llama-3.3-70b-versatile',
-    label: 'Llama 3.3 70B (Groq)',
-    description: 'Ultra-low-latency inference powered by Groq LPUs.',
-  },
-  {
-    id: 'groq:deepseek-r1-distill-llama-70b',
-    provider: 'groq',
-    model: 'deepseek-r1-distill-llama-70b',
-    label: 'DeepSeek R1 Distill 70B',
-    description: 'Rapid reasoning model running on Groq.',
-  },
-  {
-    id: 'groq:qwen-qwq-32b',
-    provider: 'groq',
-    model: 'qwen-qwq-32b',
-    label: 'Qwen QwQ 32B',
-    description: 'Fast step-by-step reasoning and problem solving on Groq.',
-  },
-  {
-    id: 'groq:gemma2-9b-it',
-    provider: 'groq',
-    model: 'gemma2-9b-it',
-    label: 'Gemma 2 9B',
-    description: 'Lightweight speedy model on Groq.',
-  },
-
-  // DeepSeek
-  {
-    id: 'deepseek:deepseek-chat',
-    provider: 'deepseek',
-    model: 'deepseek-chat',
-    label: 'DeepSeek Chat (V3)',
-    description: 'Direct DeepSeek API for strong coding and general tasks.',
-  },
-  {
-    id: 'deepseek:deepseek-reasoner',
-    provider: 'deepseek',
-    model: 'deepseek-reasoner',
-    label: 'DeepSeek Reasoner (R1)',
-    description: 'Direct DeepSeek reasoning model for complex debugging.',
-  },
-
-  // OpenRouter
-  {
-    id: 'openrouter:deepseek/deepseek-chat',
-    provider: 'openrouter',
-    model: 'deepseek/deepseek-chat',
-    label: 'DeepSeek Chat (OpenRouter)',
-    description: 'Routed through OpenRouter multi-model gateway.',
-  },
-  {
-    id: 'openrouter:deepseek/deepseek-r1',
-    provider: 'openrouter',
-    model: 'deepseek/deepseek-r1',
-    label: 'DeepSeek R1 (OpenRouter)',
-    description: 'Reasoning model routed through OpenRouter.',
-  },
-  {
-    id: 'openrouter:meta-llama/llama-3.3-70b-instruct',
-    provider: 'openrouter',
-    model: 'meta-llama/llama-3.3-70b-instruct',
-    label: 'Llama 3.3 70B (OpenRouter)',
-    description: 'General open-weights model via OpenRouter.',
-  },
-  {
-    id: 'openrouter:qwen/qwen-2.5-coder-32b-instruct',
-    provider: 'openrouter',
-    model: 'qwen/qwen-2.5-coder-32b-instruct',
-    label: 'Qwen 2.5 Coder (OpenRouter)',
-    description: 'Dedicated coding model via OpenRouter.',
-  },
-  {
-    id: 'openrouter:google/gemma-3-27b-it:free',
-    provider: 'openrouter',
-    model: 'google/gemma-3-27b-it:free',
-    label: 'Gemma 3 27B (Free)',
-    description: 'Free-tier model option via OpenRouter.',
-  },
-
-  // Mistral AI
-  {
-    id: 'mistral:mistral-large-latest',
-    provider: 'mistral',
-    model: 'mistral-large-latest',
-    label: 'Mistral Large',
-    description: 'Mistral flagship model for reasoning and multilingual tasks.',
-  },
-  {
-    id: 'mistral:codestral-latest',
-    provider: 'mistral',
-    model: 'codestral-latest',
-    label: 'Codestral',
-    description: 'Mistral specialized code generation model.',
-  },
-  {
-    id: 'mistral:mistral-small-latest',
-    provider: 'mistral',
-    model: 'mistral-small-latest',
-    label: 'Mistral Small',
-    description: 'Compact, fast Mistral model.',
-  },
-
-  // xAI Grok
-  {
-    id: 'xai:grok-3',
-    provider: 'xai',
-    model: 'grok-3',
-    label: 'Grok 3',
-    description: 'xAI flagship model for reasoning and engineering.',
-  },
-  {
-    id: 'xai:grok-3-mini',
-    provider: 'xai',
-    model: 'grok-3-mini',
-    label: 'Grok 3 mini',
-    description: 'Fast lightweight Grok model.',
-  },
-
-  // Ollama Local
-  {
-    id: 'ollama:llama3.2',
-    provider: 'ollama',
-    model: 'llama3.2',
-    label: 'Llama 3.2 (Local)',
-    description: 'Free offline model via OLLAMA_BASE_URL.',
-  },
-  {
-    id: 'ollama:qwen2.5-coder:14b',
-    provider: 'ollama',
-    model: 'qwen2.5-coder:14b',
-    label: 'Qwen 2.5 Coder 14B (Local)',
-    description: 'Local coding model via Ollama — zero API cost.',
-  },
-  {
-    id: 'ollama:deepseek-r1:8b',
-    provider: 'ollama',
-    model: 'deepseek-r1:8b',
-    label: 'DeepSeek R1 8B (Local)',
-    description: 'Local reasoning model via Ollama.',
-  },
-  {
-    id: 'ollama:codellama:13b',
-    provider: 'ollama',
-    model: 'codellama:13b',
-    label: 'CodeLlama 13B (Local)',
-    description: 'Local code-focused model via Ollama.',
+    id: 'nvidia:moonshotai/kimi-k3.1-pro',
+    provider: 'nvidia',
+    model: 'moonshotai/kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro (NVIDIA)',
+    description: 'Deep long-context reasoning and planning model on NVIDIA NIM.',
   },
 ];
 

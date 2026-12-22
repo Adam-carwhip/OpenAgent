@@ -154,7 +154,7 @@ export const copy = {
     scrollDown: 'Down',
     localTitle: 'Local Desktop Companion Bridge',
     localNote:
-      'Web browsers restrict direct OS mouse control for security. To launch native desktop apps, drive your real mouse, or plug in a custom provider key (OpenAI / Anthropic / Gemini / Ollama), run the bridge script locally with your own .env file.',
+      'Web browsers restrict direct OS mouse control for security. To launch native desktop apps, drive your real mouse, or use your local NVIDIA_API_KEY, run the bridge script locally with your own .env file.',
     downloadScript: 'Download openagent-bridge.mjs',
     downloadEnv: 'Download .env.example',
     commandLabel: 'Run on your computer',
@@ -164,9 +164,9 @@ export const copy = {
     appearance: 'Appearance & Wallpaper',
     themeMode: 'Color mode',
     wallpaper: 'Chat wallpaper theme',
-    aiEngine: 'AI Providers & Models',
+    aiEngine: 'NVIDIA NIM Models',
     aiEngineNote:
-      'Add and switch between as many models as you want across Gemini, OpenAI, Anthropic, OpenRouter, and local Ollama. For security, provider keys live strictly in AI Studio Settings > Secrets (or your local .env for the desktop bridge).',
+      'Switch between NVIDIA NIM models or add custom NVIDIA model IDs. Keep NVIDIA_API_KEY strictly in AI Studio Settings > Secrets (or your local .env file on desktop).',
     modelLabel: 'Active model',
     thinkingLabel: 'Reasoning depth',
     cursorSpeed: 'Cursor motion speed',
@@ -183,9 +183,9 @@ export const copy = {
     },
     managePermissions: 'Permissions',
     openPermissionsModal: 'Open Permissions Screen',
-    serverReady: 'Server connected',
-    serverMissing: 'Key missing in Secrets',
-    localBridgeLink: 'Configure custom provider keys in local bridge',
+    serverReady: 'NVIDIA NIM connected',
+    serverMissing: 'NVIDIA_API_KEY missing in Secrets',
+    localBridgeLink: 'Configure NVIDIA_API_KEY in local bridge',
   },
 } as const;
 

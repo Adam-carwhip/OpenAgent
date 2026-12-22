@@ -4,17 +4,7 @@ export type FontId = 'outfit' | 'inter' | 'space' | 'cairo' | 'mono' | 'serif';
 export type WallpaperDim = 'soft' | 'medium' | 'strong';
 export type WallpaperId = 'solid' | 'doodle' | 'grid' | 'topo' | 'waves' | 'emerald' | 'sand' | 'cyper';
 export type ViewId = 'chat' | 'browser' | 'skills' | 'media' | 'bridge' | 'hack' | 'terminal' | 'settings';
-export type ProviderId =
-  | 'gemini'
-  | 'nvidia'
-  | 'openai'
-  | 'anthropic'
-  | 'groq'
-  | 'deepseek'
-  | 'openrouter'
-  | 'mistral'
-  | 'xai'
-  | 'ollama';
+export type ProviderId = 'nvidia';
 export type ModelId = string;
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 export type CursorTarget = 'chat' | 'browser' | 'timeline' | 'desktop';

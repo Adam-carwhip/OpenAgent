@@ -82,7 +82,7 @@ export function ChatHub({
   isBusy,
   bridgeConnected,
   vibeMode,
-  provider = 'gemini',
+  provider = 'nvidia',
   modelLabel,
   onToggleVibeMode,
   onSend,
