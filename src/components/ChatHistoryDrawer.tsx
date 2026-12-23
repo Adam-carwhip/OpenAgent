@@ -18,6 +18,7 @@ interface ChatHistoryDrawerProps {
   open: boolean;
   user: User | null;
   authLoading: boolean;
+  authError?: string | null;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
   loadingMessages: boolean;
@@ -46,6 +47,7 @@ export function ChatHistoryDrawer({
   open,
   user,
   authLoading,
+  authError,
   conversations,
   activeConversationId,
   loadingMessages,
@@ -123,6 +125,11 @@ export function ChatHistoryDrawer({
               <LogIn className="h-4 w-4" />
               {authLoading ? 'Connecting...' : 'Sign in with Google'}
             </button>
+            {authError && (
+              <p className="max-w-xs rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 px-3 py-2 text-[11.5px] leading-relaxed text-red-700 dark:text-red-300">
+                {authError}
+              </p>
+            )}
           </div>
         ) : (
           <>

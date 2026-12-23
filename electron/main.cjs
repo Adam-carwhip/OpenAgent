@@ -1061,11 +1061,13 @@ function startBuiltinBridgeServer() {
 
 async function createWindow() {
   const port = await getFreePort(3000);
-  const url = `http://127.0.0.1:${port}`;
+  const localCheckUrl = `http://127.0.0.1:${port}`;
+  // Firebase Auth authorizes "localhost" by default (not "127.0.0.1").
+  const url = `http://localhost:${port}`;
 
   startBuiltinBridgeServer();
   await startInProcessServer(port);
-  await waitForServer(url);
+  await waitForServer(localCheckUrl);
   buildAppMenu();
 
   const iconCandidates =
@@ -1105,6 +1107,40 @@ async function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    let isAuthPopup = false;
+    try {
+      const parsed = new URL(targetUrl);
+      const host = parsed.hostname.toLowerCase();
+      isAuthPopup =
+        parsed.protocol === 'https:' &&
+        (host === 'inspiring-hope-n5zxv.firebaseapp.com' ||
+          host.endsWith('.firebaseapp.com') ||
+          host === 'accounts.google.com' ||
+          host === 'apis.google.com' ||
+          host.endsWith('.google.com'));
+    } catch {
+      isAuthPopup = targetUrl === 'about:blank';
+    }
+
+    if (isAuthPopup || targetUrl === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          parent: mainWindow || undefined,
+          icon: windowIcon,
+          autoHideMenuBar: true,
+          backgroundColor: '#ffffff',
+          webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+          },
+        },
+      };
+    }
+
     if (/^https?:\/\//i.test(targetUrl)) {
       shell.openExternal(targetUrl);
     }

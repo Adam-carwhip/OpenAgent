@@ -217,6 +217,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -268,9 +269,25 @@ export default function App() {
 
   const handleSignIn = useCallback(async () => {
     setAuthLoading(true);
+    setAuthError(null);
     try {
       await signInWithGoogle();
     } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (code === 'auth/popup-closed-by-user') {
+        setAuthError(null);
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `This domain (${window.location.hostname}) is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Sign-in popup was blocked. Allow popups for this site and try again.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('Google Sign-In is disabled in Firebase Console → Authentication → Sign-in method.');
+      } else {
+        setAuthError(msg || 'Google Sign-In failed. Please try again.');
+      }
       console.error('Google Sign-In failed:', err);
     } finally {
       setAuthLoading(false);
@@ -1891,6 +1908,7 @@ export default function App() {
         open={historyOpen}
         user={authUser}
         authLoading={authLoading}
+        authError={authError}
         conversations={conversations}
         activeConversationId={activeConversationId}
         loadingMessages={loadingHistory}
