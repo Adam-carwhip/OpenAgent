@@ -38,7 +38,6 @@
       "icon": "build/icon.ico",
       "signAndEditExecutable": true,
       "requestedExecutionLevel": "asInvoker",
-      "publisherName": "OpenAgent",
       "target": [
         {
           "target": "portable",
