@@ -145,6 +145,13 @@ export const DEFAULT_MODEL_PROFILES: AiModelProfile[] = [
 
   // NVIDIA NIM
   {
+    id: 'nvidia:moonshotai/kimi-k3.1-pro',
+    provider: 'nvidia',
+    model: 'moonshotai/kimi-k3.1-pro',
+    label: 'Kimi K3.1 Pro (NVIDIA)',
+    description: 'Default multimodal vision, reasoning, coding, and planning model on NVIDIA NIM.',
+  },
+  {
     id: 'nvidia:nvidia/nemotron-3.5-lightning-30b-a3b',
     provider: 'nvidia',
     model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -192,13 +199,6 @@ export const DEFAULT_MODEL_PROFILES: AiModelProfile[] = [
     model: 'google/gemma-3-12b-it',
     label: 'Gemma 3 12B (NVIDIA)',
     description: 'Lightweight open-weights instruction model served via NVIDIA NIM.',
-  },
-  {
-    id: 'nvidia:moonshotai/kimi-k3.1-pro',
-    provider: 'nvidia',
-    model: 'moonshotai/kimi-k3.1-pro',
-    label: 'Kimi K3.1 Pro (NVIDIA)',
-    description: 'Deep long-context reasoning and planning model on NVIDIA NIM.',
   },
 ];
 

@@ -50,13 +50,15 @@ if (-not $found) {
 Set-Content -Path $envFile -Value $lines -Encoding UTF8
 
 Write-Host ''
-Write-Host "Saved NVIDIA_API_KEY locally. Testing nvidia/nemotron-3.5-lightning-30b-a3b..." -ForegroundColor Cyan
+Write-Host "Saved NVIDIA_API_KEY locally. Testing moonshotai/kimi-k3.1-pro..." -ForegroundColor Cyan
 
 try {
   $body = @{
-    model = 'nvidia/nemotron-3.5-lightning-30b-a3b'
+    model = 'moonshotai/kimi-k3.1-pro'
     messages = @(@{ role = 'user'; content = 'Reply with OK' })
-    max_tokens = 8
+    max_tokens = 16
+    seed = 0
+    reasoning_effort = 'low'
   } | ConvertTo-Json -Depth 5
   $null = Invoke-RestMethod `
     -Uri 'https://integrate.api.nvidia.com/v1/chat/completions' `

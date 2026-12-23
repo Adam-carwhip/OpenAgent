@@ -25116,9 +25116,15 @@ var PORT = Number(process.env.PORT || 3e3);
 var HOST = process.env.HOST || "0.0.0.0";
 var isProduction = process.env.NODE_ENV === "production";
 var NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
-var DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
+var DEFAULT_NVIDIA_MODEL = "moonshotai/kimi-k3.1-pro";
 function normalizeProvider(_raw) {
   return "nvidia";
+}
+function normalizeReasoningEffort(raw) {
+  const val = String(raw || "").toLowerCase().trim();
+  if (val === "high") return "high";
+  if (val === "medium") return "medium";
+  return "low";
 }
 function sanitizeModelId(raw, fallback) {
   const cleaned = String(raw || "").trim();
@@ -25156,7 +25162,7 @@ function getProviderMissingError() {
   return "NVIDIA_API_KEY is not configured. Add it in AI Studio Settings > Secrets or your local .env file.";
 }
 async function callNvidia(opts) {
-  const { model, systemInstruction, prompt, expectJson } = opts;
+  const { model, systemInstruction, prompt, expectJson, reasoningEffort, maxTokens, seed, imageUrls } = opts;
   const apiKey = getNormalizedNvidiaKey();
   if (!apiKey || apiKey.startsWith("MY_")) {
     throw Object.assign(new Error(getProviderMissingError()), { statusCode: 503 });
@@ -25164,19 +25170,38 @@ async function callNvidia(opts) {
   const sys = expectJson ? `${systemInstruction}
 
 IMPORTANT: Respond with ONLY a valid raw JSON object. Do not wrap in markdown fences or add commentary.` : systemInstruction;
+  const safeImages = Array.isArray(imageUrls) ? imageUrls.map((u) => String(u || "").trim()).filter((u) => /^https?:\/\//i.test(u) || /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(u)).slice(0, 6) : [];
+  const userContent = safeImages.length > 0 ? [
+    { type: "text", text: prompt },
+    ...safeImages.map((url) => ({
+      type: "image_url",
+      image_url: { url }
+    }))
+  ] : prompt;
+  const isKimiPro = model.toLowerCase().includes("kimi-k3.1-pro");
+  const bodyPayload = {
+    model,
+    messages: [
+      { role: "system", content: sys },
+      { role: "user", content: userContent }
+    ],
+    stream: false
+  };
+  if (isKimiPro) {
+    bodyPayload.max_tokens = maxTokens ?? 16384;
+    bodyPayload.seed = seed ?? 0;
+    bodyPayload.reasoning_effort = reasoningEffort ?? "low";
+  } else if (typeof maxTokens === "number") {
+    bodyPayload.max_tokens = maxTokens;
+  }
   const resp = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      Accept: "application/json",
       Authorization: `Bearer ${apiKey}`
     },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: sys },
-        { role: "user", content: prompt }
-      ]
-    })
+    body: JSON.stringify(bodyPayload)
   });
   const rawText = await resp.text();
   let json = {};
@@ -25221,6 +25246,12 @@ async function createServer() {
       providers,
       models: [
         {
+          id: "moonshotai/kimi-k3.1-pro",
+          provider: "nvidia",
+          name: "Kimi K3.1 Pro (NVIDIA)",
+          descriptionEn: "Default multimodal vision, reasoning (low/medium/high), coding, and planning model on NVIDIA NIM."
+        },
+        {
           id: "nvidia/nemotron-3.5-lightning-30b-a3b",
           provider: "nvidia",
           name: "Nemotron 3.5 Lightning 30B",
@@ -25261,12 +25292,6 @@ async function createServer() {
           provider: "nvidia",
           name: "Gemma 3 12B (NVIDIA)",
           descriptionEn: "Lightweight open-weights instruction model served via NVIDIA NIM."
-        },
-        {
-          id: "moonshotai/kimi-k3.1-pro",
-          provider: "nvidia",
-          name: "Kimi K3.1 Pro (NVIDIA)",
-          descriptionEn: "Deep long-context reasoning and planning model on NVIDIA NIM."
         }
       ]
     });
@@ -25293,7 +25318,9 @@ async function createServer() {
       await callNvidia({
         model,
         systemInstruction: "Reply with OK only.",
-        prompt: "ping"
+        prompt: "ping",
+        reasoningEffort: normalizeReasoningEffort(req.body?.thinkingLevel),
+        maxTokens: 16
       });
       res.json({ ok: true, provider, model, latencyMs: Date.now() - started });
     } catch (err) {
@@ -25380,7 +25407,9 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
         model,
         systemInstruction,
         prompt,
-        expectJson: true
+        expectJson: true,
+        reasoningEffort: normalizeReasoningEffort(req.body?.thinkingLevel),
+        imageUrls: Array.isArray(req.body?.imageUrls) ? req.body.imageUrls : void 0
       });
       const data = parseJsonSafe(outputText, {
         category: "chat",

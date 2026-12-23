@@ -154,7 +154,7 @@ export default function App() {
     if (saved.provider === 'nvidia' && saved.model && DEFAULT_MODEL_PROFILES.some((p) => p.model === saved.model)) {
       return saved.model;
     }
-    return 'nvidia/nemotron-3.5-lightning-30b-a3b';
+    return 'moonshotai/kimi-k3.1-pro';
   });
   const [modelProfiles, setModelProfiles] = useState<AiModelProfile[]>(() => {
     if (!Array.isArray(saved.modelProfiles) || saved.modelProfiles.length === 0) {
