@@ -29,9 +29,19 @@ interface BrowserPanelProps {
   isStandalone?: boolean;
   onToggleStandalone?: () => void;
   onExitStandalone?: () => void;
+  researchRequest?: { id: number; query: string } | null;
+  onResearchConsumed?: (id: number) => void;
+  onResearchComplete?: (payload: { query: string; answer: string; sources: SearchSource[]; isError?: boolean }) => void;
+  onReturnToChat?: () => void;
 }
 
-type TabViewMode = 'live' | 'reader' | 'ai' | 'search';
+type TabViewMode = 'live' | 'reader' | 'ai' | 'search' | 'research';
+
+interface ResearchStepItem {
+  label: string;
+  detail?: string;
+  status: 'pending' | 'running' | 'done' | 'error';
+}
 
 interface BrowserBookmark {
   label: string;
@@ -75,6 +85,8 @@ interface BrowserTab {
   aiSummary: string;
   aiSources: SearchSource[];
   aiQuestion: string;
+  researchSteps?: ResearchStepItem[];
+  researchDone?: boolean;
 }
 
 const STORAGE_KEY = 'openagent-browser-state-v1';
@@ -162,6 +174,10 @@ export function BrowserPanel({
   isStandalone = false,
   onToggleStandalone,
   onExitStandalone,
+  researchRequest = null,
+  onResearchConsumed,
+  onResearchComplete,
+  onReturnToChat,
 }: BrowserPanelProps) {
   const initialStorage = useMemo(() => loadBrowserStorage(), []);
   const [tabs, setTabs] = useState<BrowserTab[]>(() => [createEmptyTab()]);
@@ -170,8 +186,10 @@ export function BrowserPanel({
   const [browserHistory, setBrowserHistory] = useState<HistoryEntry[]>(initialStorage.history);
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedResearch, setCopiedResearch] = useState(false);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const processedResearchIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!activeTabId && tabs.length > 0) {
@@ -286,6 +304,156 @@ export function BrowserPanel({
     },
     [updateTab]
   );
+
+  const runAutonomousResearch = useCallback(
+    async (tabId: string, query: string) => {
+      const setSteps = (steps: ResearchStepItem[]) => {
+        updateTab(tabId, (t) => ({ ...t, researchSteps: steps }));
+      };
+
+      const steps: ResearchStepItem[] = [
+        { label: 'Opened live research tab', detail: query, status: 'done' },
+        { label: 'Searching the live web', status: 'running' },
+        { label: 'Reading top web source', status: 'pending' },
+        { label: 'Synthesizing final answer', status: 'pending' },
+      ];
+      setSteps([...steps]);
+
+      let foundResults: WebSearchResult[] = [];
+      let engineName = 'Open Web Search';
+      try {
+        const sRes = await fetch(`/api/browser/search?q=${encodeURIComponent(query)}`);
+        const sData = await sRes.json();
+        if (sRes.ok && Array.isArray(sData.results)) {
+          foundResults = sData.results as WebSearchResult[];
+          if (typeof sData.engine === 'string' && sData.engine) {
+            engineName = sData.engine;
+          }
+        }
+        steps[1] = {
+          ...steps[1],
+          status: 'done',
+          detail: `${foundResults.length} results from ${engineName}`,
+        };
+        updateTab(tabId, (t) => ({
+          ...t,
+          searchResults: foundResults,
+          searchEngine: engineName,
+          researchSteps: [...steps],
+        }));
+      } catch {
+        steps[1] = { ...steps[1], status: 'error', detail: 'Direct search unavailable — using AI search fallback' };
+        setSteps([...steps]);
+      }
+
+      // Step 3: actually open & inspect the top result via Reader extractor
+      if (foundResults.length > 0) {
+        const topUrl = foundResults[0].url;
+        steps[2] = { ...steps[2], status: 'running', detail: shortLabelFromUrl(topUrl) };
+        setSteps([...steps]);
+        try {
+          const rRes = await fetch(`/api/browser/reader?url=${encodeURIComponent(topUrl)}`);
+          const rData = await rRes.json();
+          if (rRes.ok && rData && !rData.error) {
+            updateTab(tabId, (t) => ({
+              ...t,
+              readerData: rData as ReaderData,
+            }));
+            recordHistory(topUrl, rData.title || foundResults[0].title);
+            steps[2] = {
+              ...steps[2],
+              status: 'done',
+              detail: rData.title ? String(rData.title).slice(0, 64) : shortLabelFromUrl(topUrl),
+            };
+          } else {
+            steps[2] = { ...steps[2], status: 'done', detail: `Indexed ${shortLabelFromUrl(topUrl)}` };
+          }
+        } catch {
+          steps[2] = { ...steps[2], status: 'done', detail: `Indexed ${shortLabelFromUrl(topUrl)}` };
+        }
+      } else {
+        steps[2] = { ...steps[2], status: 'done', detail: 'Proceeding directly to live AI synthesis' };
+      }
+
+      // Step 4: synthesize final cited answer
+      steps[3] = { ...steps[3], status: 'running' };
+      setSteps([...steps]);
+      try {
+        const aiRes = await fetch('/api/agent/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, lang: 'en', provider, model }),
+        });
+        const aiData = await aiRes.json();
+        if (!aiRes.ok) throw new Error(aiData?.error || 'Research synthesis failed');
+
+        const answer = String(aiData.answer || 'No summary returned.');
+        const sources: SearchSource[] = Array.isArray(aiData.sources) && aiData.sources.length > 0
+          ? aiData.sources
+          : foundResults.slice(0, 6).map((r) => ({ url: r.url, title: r.title }));
+
+        steps[3] = { ...steps[3], status: 'done', detail: `${sources.length} sources cited` };
+        updateTab(tabId, (t) => ({
+          ...t,
+          loading: false,
+          researchDone: true,
+          aiSummary: answer,
+          aiSources: sources,
+          researchSteps: [...steps],
+        }));
+        onResearchComplete?.({ query, answer, sources, isError: false });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Research failed';
+        steps[3] = { ...steps[3], status: 'error', detail: msg };
+        updateTab(tabId, (t) => ({
+          ...t,
+          loading: false,
+          researchDone: true,
+          error: msg,
+          researchSteps: [...steps],
+        }));
+        onResearchComplete?.({ query, answer: msg, sources: [], isError: true });
+      }
+    },
+    [model, onResearchComplete, provider, recordHistory, updateTab]
+  );
+
+  // React to incoming autonomous research requests from the Agent chat
+  useEffect(() => {
+    if (!researchRequest || !researchRequest.query.trim()) return;
+    if (processedResearchIdRef.current === researchRequest.id) return;
+    processedResearchIdRef.current = researchRequest.id;
+
+    const cleanQuery = researchRequest.query.trim();
+    const researchTab: BrowserTab = {
+      ...createEmptyTab(),
+      title: `Research: ${cleanQuery.slice(0, 24)}`,
+      input: cleanQuery,
+      target: cleanQuery,
+      mode: 'research',
+      history: [cleanQuery],
+      histIdx: 0,
+      loading: true,
+      researchDone: false,
+      researchSteps: [
+        { label: 'Opened live research tab', detail: cleanQuery, status: 'done' },
+        { label: 'Searching the live web', status: 'running' },
+        { label: 'Reading top web source', status: 'pending' },
+        { label: 'Synthesizing final answer', status: 'pending' },
+      ],
+    };
+
+    setTabs((prev) => {
+      // Reuse the single blank starter tab if untouched, otherwise open a fresh tab
+      if (prev.length === 1 && !prev[0].target && !prev[0].input) {
+        return [researchTab];
+      }
+      return [...prev, researchTab];
+    });
+    setActiveTabId(researchTab.id);
+    onResearchConsumed?.(researchRequest.id);
+    void runAutonomousResearch(researchTab.id, cleanQuery);
+  }, [onResearchConsumed, researchRequest, runAutonomousResearch]);
 
   const navigateTab = useCallback(
     (tabId: string, rawInput: string, options?: { pushHistory?: boolean; preferredMode?: TabViewMode }) => {
@@ -422,6 +590,9 @@ export function BrowserPanel({
       void loadAiSummary(activeTab.id, activeTab.target, activeTab.aiQuestion);
     } else if (activeTab.mode === 'search') {
       void loadWebSearch(activeTab.id, activeTab.target);
+    } else if (activeTab.mode === 'research') {
+      updateTab(activeTab.id, (t) => ({ ...t, loading: true, error: '', researchDone: false }));
+      void runAutonomousResearch(activeTab.id, activeTab.target);
     }
   };
 
@@ -496,13 +667,19 @@ export function BrowserPanel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') setActiveTabId(tab.id);
               }}
-              className={`group flex items-center gap-2 max-w-[200px] min-w-[116px] h-8 px-3 rounded-t-lg text-xs cursor-pointer transition-colors border-t border-x shrink-0 ${
+              className={`anim-tab-pop group flex items-center gap-2 max-w-[200px] min-w-[116px] h-8 px-3 rounded-t-lg text-xs cursor-pointer transition-colors border-t border-x shrink-0 ${
                 isActive
                   ? 'bg-white dark:bg-neutral-950 border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-medium'
                   : 'bg-transparent border-transparent text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60'
               }`}
             >
-              <Globe className="h-3 w-3 shrink-0 opacity-70" />
+              {tab.mode === 'research' && tab.loading ? (
+                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-lime-600 dark:text-lime-400" />
+              ) : tab.mode === 'research' ? (
+                <Sparkles className="h-3 w-3 shrink-0 text-neutral-700 dark:text-neutral-300" />
+              ) : (
+                <Globe className="h-3 w-3 shrink-0 opacity-70" />
+              )}
               <span className="truncate flex-1">{tab.title || 'New Tab'}</span>
               <button
                 type="button"
@@ -711,6 +888,18 @@ export function BrowserPanel({
               <>
                 <button
                   type="button"
+                  onClick={() => updateTab(activeTab.id, (t) => ({ ...t, mode: 'research', error: '' }))}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium ${
+                    activeTab.mode === 'research'
+                      ? 'bg-white dark:bg-neutral-950 text-neutral-900 dark:text-white shadow-sm'
+                      : 'text-neutral-500'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Agent Research
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (activeTab.searchResults.length > 0) {
                       updateTab(activeTab.id, (t) => ({ ...t, mode: 'search', error: '' }));
@@ -782,7 +971,7 @@ export function BrowserPanel({
             <div className="flex-1 overflow-y-auto p-4 sm:p-8">
               <div className="mx-auto max-w-3xl py-6 sm:py-10 space-y-8">
                 <div className="text-center space-y-3">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 shadow-md">
                     <Globe className="h-5 w-5" />
                   </div>
                   <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
@@ -825,7 +1014,7 @@ export function BrowserPanel({
                         key={site.url}
                         type="button"
                         onClick={() => navigateTab(activeTab.id, site.url)}
-                        className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3.5 text-left hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors"
+                        className="anim-card-hover rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3.5 text-left hover:border-neutral-400 dark:hover:border-neutral-600"
                       >
                         <div className="text-xs font-medium text-neutral-900 dark:text-neutral-100 truncate">
                           {site.label}
@@ -885,7 +1074,154 @@ export function BrowserPanel({
           ) : (
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-4">
-                {activeTab.loading ? (
+                {activeTab.mode === 'research' ? (
+                  <div className="space-y-4">
+                    <div
+                      className={`rounded-2xl border bg-white dark:bg-neutral-950 p-5 space-y-4 ${
+                        activeTab.loading
+                          ? 'border-lime-500/60'
+                          : 'border-neutral-200 dark:border-neutral-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="space-y-1 min-w-0">
+                          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                            {activeTab.loading ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-lime-600 dark:text-lime-400" />
+                            ) : (
+                              <Sparkles className="anim-icon-pop h-3.5 w-3.5 text-neutral-900 dark:text-white" />
+                            )}
+                            <span>{activeTab.loading ? 'Agent researching live...' : 'Live research complete'}</span>
+                          </div>
+                          <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 break-words">
+                            {activeTab.target}
+                          </h2>
+                        </div>
+                        {onReturnToChat && (
+                          <button
+                            type="button"
+                            onClick={onReturnToChat}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:hover:bg-neutral-900 shrink-0"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            Back to Chat
+                          </button>
+                        )}
+                      </div>
+
+                      {activeTab.researchSteps && activeTab.researchSteps.length > 0 && (
+                        <div className="space-y-2 border-t border-neutral-200 dark:border-neutral-800 pt-3">
+                          {activeTab.researchSteps.map((step, i) => (
+                            <div
+                              key={i}
+                              style={{ animationDelay: `${i * 55}ms` }}
+                              className="anim-step-pop flex items-start gap-2.5 text-xs"
+                            >
+                              {step.status === 'done' ? (
+                                <Check className="anim-icon-pop h-3.5 w-3.5 mt-0.5 shrink-0 text-neutral-900 dark:text-white" />
+                              ) : step.status === 'running' ? (
+                                <Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin text-neutral-700 dark:text-neutral-300" />
+                              ) : step.status === 'error' ? (
+                                <X className="anim-icon-pop h-3.5 w-3.5 mt-0.5 shrink-0 text-red-600 dark:text-red-400" />
+                              ) : (
+                                <span className="mt-1.5 ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-300 dark:bg-neutral-700" />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <span
+                                  className={
+                                    step.status === 'pending'
+                                      ? 'text-neutral-400 dark:text-neutral-500'
+                                      : 'font-medium text-neutral-800 dark:text-neutral-200'
+                                  }
+                                >
+                                  {step.label}
+                                </span>
+                                {step.detail && (
+                                  <span className="ml-2 font-mono text-[11px] text-neutral-500 break-words">
+                                    {step.detail}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {activeTab.error && (
+                      <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-neutral-950 p-4 text-sm text-red-700 dark:text-red-400">
+                        {activeTab.error}
+                      </div>
+                    )}
+
+                    {activeTab.aiSummary && (
+                      <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                            Synthesized Answer
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(activeTab.aiSummary);
+                                setCopiedResearch(true);
+                                setTimeout(() => setCopiedResearch(false), 1500);
+                              } catch {
+                                // ignore clipboard failure
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-white"
+                          >
+                            {copiedResearch ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                            {copiedResearch ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                        <div className="text-sm leading-relaxed whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">
+                          {activeTab.aiSummary}
+                        </div>
+                      </div>
+                    )}
+
+                    {(activeTab.aiSources.length > 0 || activeTab.searchResults.length > 0) && (
+                      <div className="space-y-2.5">
+                        <div className="text-xs font-medium text-neutral-500 dark:text-neutral-400 px-1">
+                          Sources &amp; Live Web Pages
+                        </div>
+                        <div className="grid grid-cols-1 gap-2">
+                          {(activeTab.searchResults.length > 0
+                            ? activeTab.searchResults
+                            : activeTab.aiSources.map((s) => ({ title: s.title || s.url, url: s.url, snippet: '' }))
+                          ).slice(0, 8).map((result, idx) => (
+                            <button
+                              key={`${result.url}-${idx}`}
+                              type="button"
+                              onClick={() => navigateTab(activeTab.id, result.url, { preferredMode: 'reader' })}
+                              className="w-full text-left rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3.5 hover:border-neutral-400 dark:hover:border-neutral-600 transition-colors space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+                                  {result.title}
+                                </span>
+                                <span className="text-[10px] font-medium text-neutral-400 shrink-0">
+                                  Open in Reader →
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-neutral-500 truncate">
+                                {result.url}
+                              </div>
+                              {result.snippet && (
+                                <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 line-clamp-2">
+                                  {result.snippet}
+                                </p>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : activeTab.loading ? (
                   <div className="flex items-center gap-2 text-sm text-neutral-500 py-10 justify-center">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {activeTab.mode === 'search'
@@ -1033,7 +1369,7 @@ export function BrowserPanel({
 
         {/* Side History Drawer */}
         {showHistoryDrawer && (
-          <aside className="w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex flex-col">
+          <aside className="anim-drawer-right w-72 shrink-0 border-l border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 flex flex-col">
             <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
               <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">History</span>
               <div className="flex items-center gap-1">

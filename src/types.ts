@@ -4,7 +4,7 @@ export type FontId = 'outfit' | 'inter' | 'space' | 'cairo' | 'mono' | 'serif';
 export type WallpaperDim = 'soft' | 'medium' | 'strong';
 export type WallpaperId = 'solid' | 'doodle' | 'grid' | 'topo' | 'waves' | 'emerald' | 'sand' | 'cyper';
 export type LiveBackgroundId = 'off' | 'aurora' | 'particles' | 'grid' | 'matrix' | 'waves';
-export type ViewId = 'chat' | 'browser' | 'skills' | 'media' | 'hack' | 'terminal' | 'settings';
+export type ViewId = 'chat' | 'browser' | 'editor' | 'skills' | 'media' | 'hack' | 'terminal' | 'settings';
 export type ProviderId = 'nvidia';
 export type ModelId = string;
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
@@ -39,11 +39,29 @@ export interface PermissionState {
 }
 
 export interface OsAction {
-  type: 'open_app' | 'open_url' | 'run_command' | 'write_file' | 'type_text' | 'move_mouse' | 'click';
+  type:
+    | 'open_app'
+    | 'open_url'
+    | 'open_path'
+    | 'run_command'
+    | 'read_file'
+    | 'write_file'
+    | 'list_dir'
+    | 'delete_file'
+    | 'type_text'
+    | 'press_key'
+    | 'move_mouse'
+    | 'click'
+    | 'scroll'
+    | 'drag_mouse'
+    | 'clipboard_read'
+    | 'clipboard_write'
+    | 'screenshot';
   value: string;
   label: string;
   status?: 'pending' | 'running' | 'done' | 'error';
   result?: string;
+  imageDataUrl?: string;
 }
 
 export interface SearchSource {
@@ -57,18 +75,73 @@ export interface AgentStep {
   status: 'pending' | 'running' | 'done' | 'error';
 }
 
+export interface PlanQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  allowCustom?: boolean;
+}
+
+export interface AgentPlanData {
+  kind: 'code' | 'video';
+  title: string;
+  summary: string;
+  steps: string[];
+  files: string[];
+  questions: PlanQuestion[];
+}
+
+export interface EditorFile {
+  name: string;
+  language: string;
+  content: string;
+}
+
+export interface EditorTab {
+  id: string;
+  title: string;
+  kind: 'code' | 'video';
+  prompt: string;
+  status: 'planning' | 'writing' | 'ready' | 'error';
+  currentAction: string;
+  files: EditorFile[];
+  activeFile: string;
+  createdAt: number;
+  error?: string;
+  aspectRatio?: '16:9' | '9:16' | '1:1';
+  messageId?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'agent';
   text: string;
   time: string;
-  category?: 'desktop' | 'search' | 'media' | 'chat';
+  category?: 'desktop' | 'search' | 'media' | 'code' | 'video' | 'chat';
   steps?: AgentStep[];
   osActions?: OsAction[];
   sources?: SearchSource[];
   actionLabel?: string;
   actionView?: ViewId;
+  liveStatus?: string;
+  liveBusy?: boolean;
+  codeTabId?: string;
+  codeTabKind?: 'code' | 'video';
+  planData?: AgentPlanData;
+  planStatus?: 'awaiting' | 'building' | 'done' | 'skipped';
+  planAnswers?: Record<string, string>;
   isError?: boolean;
+}
+
+export interface ConversationSummary {
+  id: string;
+  ownerId: string;
+  title: string;
+  lastMessagePreview: string;
+  messageCount: number;
+  model: string;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export interface MediaClip {
@@ -120,7 +193,7 @@ export interface AgentTool {
 }
 
 export interface AgentPlanResponse {
-  category: 'desktop' | 'search' | 'media' | 'chat';
+  category: 'desktop' | 'search' | 'media' | 'code' | 'video' | 'chat';
   title: string;
   summary: string;
   actionQuery: string;

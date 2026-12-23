@@ -4,7 +4,7 @@ import {
   Globe,
   Plug,
   Settings,
-  Film,
+  Code2,
   Terminal,
   Shield,
   MousePointer2,
@@ -12,8 +12,14 @@ import {
   PanelLeftOpen,
   Menu,
   X,
+  Search,
+  Sun,
+  Moon,
+  History,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import {
+  AgentPlanData,
   AgentPlanResponse,
   AgentPlugin,
   AgentSkill,
@@ -21,7 +27,9 @@ import {
   AgentTool,
   AiModelProfile,
   ChatMessage,
+  ConversationSummary,
   CursorTarget,
+  EditorTab,
   FontId,
   LiveBackgroundId,
   MediaProject,
@@ -30,6 +38,7 @@ import {
   PermissionState,
   ProviderId,
   ProviderStatus,
+  SearchSource,
   ThemeMode,
   ThinkingLevel,
   ViewId,
@@ -46,6 +55,19 @@ import {
   DEFAULT_SKILLS,
   DEFAULT_TOOLS,
 } from './lib/defaults';
+import {
+  createConversationRecord,
+  deleteConversationAndMessages,
+  loadConversationMessages,
+  makeSafeId,
+  renameConversationRecord,
+  saveMessageRecord,
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuth,
+  subscribeConversations,
+  updateConversationSummary,
+} from './lib/firebase';
 import { PermissionsModal } from './components/PermissionsModal';
 import { VirtualCursor } from './components/VirtualCursor';
 import { ChatHub } from './components/ChatHub';
@@ -56,6 +78,10 @@ import { VibeHackPanel } from './components/VibeHackPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { CyperIntroOverlay } from './components/CyperIntroOverlay';
 import { TerminalPanel } from './components/TerminalPanel';
+import { CommandPalette } from './components/CommandPalette';
+import { ChatHistoryDrawer } from './components/ChatHistoryDrawer';
+import { CodeEditorPanel } from './components/CodeEditorPanel';
+import { MouseSpotlight } from './components/MouseSpotlight';
 
 const STORAGE_KEY = 'openagent-workspace-v1';
 const BRIDGE_URL = 'http://127.0.0.1:4747';
@@ -118,6 +144,7 @@ export default function App() {
   const [wallpaperDim, setWallpaperDim] = useState<WallpaperDim>(saved.wallpaperDim ?? 'medium');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(saved.sidebarCollapsed ?? false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [cyperIntroKey, setCyperIntroKey] = useState<number | null>(null);
   const [provider, setProvider] = useState<ProviderId>('nvidia');
   const [model, setModel] = useState<ModelId>(() => {
@@ -184,6 +211,280 @@ export default function App() {
   const [liveKeyText, setLiveKeyText] = useState('');
   const skydiveAbortRef = useRef(false);
 
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [browserMounted, setBrowserMounted] = useState<boolean>(false);
+  const [browserResearchRequest, setBrowserResearchRequest] = useState<{ id: number; query: string } | null>(null);
+  const [editorMounted, setEditorMounted] = useState<boolean>(false);
+  const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
+  const [activeEditorTabId, setActiveEditorTabId] = useState<string | null>(null);
+  const planPromptsRef = useRef<Record<string, string>>({});
+  const activeConversationIdRef = useRef<string | null>(null);
+  const messageCountRef = useRef<number>(saved.messages?.length ?? 0);
+  const pendingResearchContextRef = useRef<{
+    agentId: string;
+    convId: string | null;
+    uid: string | undefined;
+    canPersist: boolean;
+    baseCount: number;
+    model: string;
+    baseMsg: ChatMessage;
+    persistReadyPromise: Promise<void>;
+  } | null>(null);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    messageCountRef.current = messages.length;
+  }, [messages.length]);
+
+  useEffect(() => {
+    const unsub = subscribeAuth((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setConversations([]);
+        setActiveConversationId(null);
+      }
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !authUser?.uid) return;
+    const unsub = subscribeConversations(authUser.uid, setConversations);
+    return unsub;
+  }, [authReady, authUser?.uid]);
+
+  const handleSignIn = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      console.error('Google Sign-In failed:', err);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOutUser();
+    } catch (err) {
+      console.error('Sign-out failed:', err);
+    }
+  }, []);
+
+  const viewOrder: ViewId[] = ['chat', 'browser', 'editor', 'skills', 'terminal', 'hack', 'settings'];
+
+  const handleSelectView = useCallback(
+    (next: ViewId) => {
+      const target: ViewId = next === 'media' ? 'editor' : next;
+      if (target === 'browser') setBrowserMounted(true);
+      if (target === 'editor') setEditorMounted(true);
+      setView((prev) => {
+        if (target === prev) return prev;
+        const prevIdx = viewOrder.indexOf(prev);
+        const nextIdx = viewOrder.indexOf(target);
+        setNavDirection(nextIdx >= prevIdx ? 'forward' : 'backward');
+        setNavTick((k) => k + 1);
+        return target;
+      });
+      setMobileMenuOpen(false);
+    },
+    []
+  );
+
+  const handleOpenCodeTab = useCallback(
+    (tabId: string) => {
+      setEditorMounted(true);
+      setActiveEditorTabId(tabId);
+      handleSelectView('editor');
+    },
+    [handleSelectView]
+  );
+
+  const handleNewEditorTab = useCallback((kind: 'code' | 'video') => {
+    const id = `ed-${Date.now()}`;
+    const starterFile = kind === 'video' ? 'video.js' : 'index.html';
+    const newTab: EditorTab = {
+      id,
+      title: kind === 'video' ? 'Untitled Video' : 'Untitled App',
+      kind,
+      prompt: '',
+      status: 'ready',
+      currentAction: 'Ready — edit freely or ask Agent to build',
+      files: [
+        {
+          name: starterFile,
+          language: kind === 'video' ? 'javascript' : 'html',
+          content:
+            kind === 'video'
+              ? '// Ask the Agent to create a video scene and it will write code here.\n'
+              : '<!DOCTYPE html>\n<html>\n<head>\n  <meta charset="utf-8" />\n  <title>New App</title>\n</head>\n<body style="font-family:system-ui;padding:32px">\n  <h1>Hello from OpenAgent</h1>\n</body>\n</html>\n',
+        },
+      ],
+      activeFile: starterFile,
+      createdAt: Date.now(),
+      aspectRatio: '16:9',
+    };
+    setEditorTabs((prev) => [...prev, newTab]);
+    setActiveEditorTabId(id);
+    setEditorMounted(true);
+  }, []);
+
+  const handleCloseEditorTab = useCallback((tabId: string) => {
+    setEditorTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const next = prev.filter((t) => t.id !== tabId);
+      setActiveEditorTabId((curr) => {
+        if (curr !== tabId) return curr;
+        if (next.length === 0) return null;
+        return next[Math.min(idx, next.length - 1)].id;
+      });
+      return next;
+    });
+  }, []);
+
+  const handleSelectEditorFile = useCallback((tabId: string, fileName: string) => {
+    setEditorTabs((prev) =>
+      prev.map((t) => (t.id === tabId ? { ...t, activeFile: fileName } : t))
+    );
+  }, []);
+
+  const handleUpdateEditorFile = useCallback((tabId: string, fileName: string, content: string) => {
+    setEditorTabs((prev) =>
+      prev.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              files: t.files.map((f) => (f.name === fileName ? { ...f, content } : f)),
+            }
+          : t
+      )
+    );
+  }, []);
+
+  const handleAddEditorFile = useCallback((tabId: string, fileName: string) => {
+    const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
+    const language =
+      ext === 'html' ? 'html' : ext === 'css' ? 'css' : ext === 'js' || ext === 'mjs' ? 'javascript' : ext === 'json' ? 'json' : 'text';
+    setEditorTabs((prev) =>
+      prev.map((t) => {
+        if (t.id !== tabId) return t;
+        if (t.files.some((f) => f.name === fileName)) return { ...t, activeFile: fileName };
+        return {
+          ...t,
+          files: [...t.files, { name: fileName, language, content: '' }],
+          activeFile: fileName,
+        };
+      })
+    );
+  }, []);
+
+  const handleUpdateEditorAspectRatio = useCallback(
+    (tabId: string, ratio: '16:9' | '9:16' | '1:1') => {
+      setEditorTabs((prev) =>
+        prev.map((t) => (t.id === tabId ? { ...t, aspectRatio: ratio } : t))
+      );
+    },
+    []
+  );
+
+  const handleResearchConsumed = useCallback(() => {
+    setBrowserResearchRequest(null);
+  }, []);
+
+  const handleResearchComplete = useCallback(
+    (payload: { query: string; answer: string; sources: SearchSource[]; isError?: boolean }) => {
+      const ctx = pendingResearchContextRef.current;
+      if (!ctx) return;
+      pendingResearchContextRef.current = null;
+
+      const isKeyError = /NVIDIA_API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(payload.answer);
+      const updatedMsg: ChatMessage = {
+        ...ctx.baseMsg,
+        text: payload.answer,
+        sources: payload.sources,
+        liveBusy: false,
+        liveStatus: payload.isError ? 'Research failed' : 'Research complete — results in Browser tab',
+        isError: Boolean(payload.isError),
+        actionLabel: isKeyError ? 'Open Settings' : 'View Research Tab',
+        actionView: isKeyError ? 'settings' : 'browser',
+      };
+
+      setMessages((prev) => prev.map((m) => (m.id === ctx.agentId ? updatedMsg : m)));
+
+      if (ctx.canPersist && ctx.uid && ctx.convId) {
+        const convIdToSave = ctx.convId;
+        const uidToSave = ctx.uid;
+        void (async () => {
+          try {
+            await ctx.persistReadyPromise;
+            await saveMessageRecord(convIdToSave, uidToSave, updatedMsg);
+            await updateConversationSummary({
+              id: convIdToSave,
+              preview: (updatedMsg.text || payload.query).trim().slice(0, 180),
+              messageCount: ctx.baseCount + 2,
+              model: ctx.model,
+            });
+          } catch (persistErr) {
+            console.error('Failed to persist researched message:', persistErr);
+          }
+        })();
+      }
+    },
+    []
+  );
+
+  const handleNewChat = useCallback(() => {
+    setMessages([]);
+    setActiveConversationId(null);
+    activeConversationIdRef.current = null;
+    handleSelectView('chat');
+  }, [handleSelectView]);
+
+  const handleSelectConversation = useCallback(
+    async (conv: ConversationSummary) => {
+      if (!authUser?.uid) return;
+      setLoadingHistory(true);
+      try {
+        const loaded = await loadConversationMessages(conv.id, authUser.uid);
+        setActiveConversationId(conv.id);
+        activeConversationIdRef.current = conv.id;
+        setMessages(loaded);
+        handleSelectView('chat');
+      } finally {
+        setLoadingHistory(false);
+      }
+    },
+    [authUser?.uid, handleSelectView]
+  );
+
+  const handleRenameConversation = useCallback(async (id: string, title: string) => {
+    await renameConversationRecord(id, title);
+  }, []);
+
+  const handleDeleteConversation = useCallback(
+    async (id: string) => {
+      if (!authUser?.uid) return;
+      await deleteConversationAndMessages(id, authUser.uid);
+      if (activeConversationIdRef.current === id) {
+        setMessages([]);
+        setActiveConversationId(null);
+        activeConversationIdRef.current = null;
+      }
+    },
+    [authUser?.uid]
+  );
+
   const t = getCopy();
   const wallpaperClass = WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? 'wp-doodle';
   const sendChatRef = useRef<(text: string) => void>(() => undefined);
@@ -199,7 +500,37 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        setMessages([]);
+        setActiveConversationId(null);
+        activeConversationIdRef.current = null;
+        handleSelectView('chat');
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < 6) {
+          e.preventDefault();
+          handleSelectView(viewOrder[idx]);
+          return;
+        }
+        if (e.key === ',') {
+          e.preventDefault();
+          handleSelectView('settings');
+          return;
+        }
+      }
       if (e.key === 'Escape') {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+          return;
+        }
         if (skydiveActive) {
           stopSkydive();
         }
@@ -210,7 +541,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [skydiveActive, mobileMenuOpen, stopSkydive]);
+  }, [paletteOpen, skydiveActive, mobileMenuOpen, stopSkydive, handleSelectView]);
 
   useEffect(() => {
     document.documentElement.lang = 'en';
@@ -248,7 +579,11 @@ export default function App() {
         permissions,
         permissionsAccepted: !showPermissions,
         mediaProject,
-        messages: messages.slice(-40),
+        messages: messages.slice(-40).map((m) =>
+          m.osActions?.some((a) => a.imageDataUrl)
+            ? { ...m, osActions: m.osActions.map(({ imageDataUrl: _omit, ...rest }) => rest) }
+            : m
+        ),
         skills,
         plugins,
         tools,
@@ -302,7 +637,7 @@ export default function App() {
   }, [checkBridge]);
 
   const executeBridgeAction = useCallback(
-    async (type: string, value: string, content?: string): Promise<{ ok: boolean; msg: string }> => {
+    async (type: string, value: string, content?: string): Promise<{ ok: boolean; msg: string; imageDataUrl?: string }> => {
       try {
         const res = await fetch(`${BRIDGE_URL}/execute`, {
           method: 'POST',
@@ -320,6 +655,7 @@ export default function App() {
         return {
           ok: true,
           msg: data.output || data.stdout || 'Executed on your PC',
+          imageDataUrl: typeof data.imageDataUrl === 'string' ? data.imageDataUrl : undefined,
         };
       } catch {
         setBridgeConnected(false);
@@ -447,8 +783,14 @@ export default function App() {
 
       setCursorVisible(true);
       setCursorLabel(action.label || action.type);
-      if (action.type === 'type_text') {
+      if (action.type === 'type_text' || action.type === 'press_key') {
         setLiveKeyText(action.value.slice(0, 64));
+      } else if (action.type === 'scroll') {
+        setLiveKeyText(`scroll ${action.value || 'down:5'}`);
+      } else if (action.type === 'clipboard_write') {
+        setLiveKeyText(`copy: ${action.value.slice(0, 48)}`);
+      } else if (action.type === 'screenshot') {
+        setLiveKeyText('capturing screen...');
       } else {
         setLiveKeyText('');
       }
@@ -461,6 +803,24 @@ export default function App() {
             x: Math.max(6, Math.min(92, (Number(match[1]) / vw) * 100)),
             y: Math.max(8, Math.min(88, (Number(match[2]) / vh) * 100)),
           });
+        }
+      } else if (action.type === 'drag_mouse') {
+        const nums = action.value.match(/\d+/g);
+        if (nums && nums.length >= 4) {
+          const vw = Math.max(window.innerWidth || 1280, 1);
+          const vh = Math.max(window.innerHeight || 720, 1);
+          setCursorPos({
+            x: Math.max(6, Math.min(92, (Number(nums[0]) / vw) * 100)),
+            y: Math.max(8, Math.min(88, (Number(nums[1]) / vh) * 100)),
+          });
+          setCursorClicking(true);
+          window.setTimeout(() => {
+            setCursorPos({
+              x: Math.max(6, Math.min(92, (Number(nums[2]) / vw) * 100)),
+              y: Math.max(8, Math.min(88, (Number(nums[3]) / vh) * 100)),
+            });
+          }, 160);
+          window.setTimeout(() => setCursorClicking(false), 480);
         }
       } else if (action.type === 'click') {
         setCursorClicking(true);
@@ -486,6 +846,8 @@ export default function App() {
         } catch {
           // continue
         }
+      } else if (action.type === 'clipboard_write') {
+        content = action.value;
       }
 
       if (skydiveAbortRef.current) return;
@@ -498,7 +860,14 @@ export default function App() {
             : {
                 ...m,
                 osActions: m.osActions.map((a, i) =>
-                  i === actionIndex ? { ...a, status: result.ok ? 'done' : 'error', result: result.msg } : a
+                  i === actionIndex
+                    ? {
+                        ...a,
+                        status: result.ok ? 'done' : 'error',
+                        result: result.msg,
+                        imageDataUrl: result.imageDataUrl,
+                      }
+                    : a
                 ),
               }
         )
@@ -548,9 +917,44 @@ export default function App() {
       setMessages((prev) => [...prev, userMsg, pendingMsg]);
       setIsBusy(true);
 
+      let finalAgentMsg: ChatMessage = { ...pendingMsg };
       const updateAgent = (patch: Partial<ChatMessage>) => {
+        finalAgentMsg = { ...finalAgentMsg, ...patch };
         setMessages((prev) => prev.map((m) => (m.id === agentId ? { ...m, ...patch } : m)));
       };
+
+      let persistConvId = activeConversationIdRef.current;
+      const uid = authUser?.uid;
+      const canPersist = Boolean(uid && authUser?.emailVerified);
+      const baseCount = messageCountRef.current;
+      let persistReadyPromise: Promise<void> = Promise.resolve();
+      if (canPersist && uid) {
+        if (!persistConvId) {
+          persistConvId = makeSafeId('conv');
+          activeConversationIdRef.current = persistConvId;
+          setActiveConversationId(persistConvId);
+          const createdConvId = persistConvId;
+          persistReadyPromise = (async () => {
+            try {
+              await createConversationRecord({
+                id: createdConvId,
+                ownerId: uid,
+                title: text.trim().slice(0, 80) || 'New chat',
+                preview: text.trim().slice(0, 180),
+                model,
+              });
+              await saveMessageRecord(createdConvId, uid, userMsg);
+            } catch (persistErr) {
+              console.error('Failed to persist user message:', persistErr);
+            }
+          })();
+        } else {
+          const existingConvId = persistConvId;
+          persistReadyPromise = saveMessageRecord(existingConvId, uid, userMsg).catch((persistErr) => {
+            console.error('Failed to persist user message:', persistErr);
+          });
+        }
+      }
 
       const activeSkills = skills
         .filter((s) => s.enabled)
@@ -564,6 +968,7 @@ export default function App() {
           template: tItem.template,
         }));
 
+      let deferredToBrowser = false;
       try {
         const planRes = await fetch('/api/agent/plan', {
           method: 'POST',
@@ -596,34 +1001,84 @@ export default function App() {
           updateAgent({ steps: [...steps] });
         }
 
-        if (plan.category === 'search') {
-          const sRes = await fetch('/api/agent/search', {
+        if (plan.category === 'code' || plan.category === 'video') {
+          const kind: 'code' | 'video' = plan.category;
+          updateAgent({
+            category: kind,
+            text: kind === 'video' ? 'Preparing your video plan...' : 'Preparing your build plan...',
+            liveStatus: 'Creating build plan & quick questions...',
+            liveBusy: true,
+            steps: [...steps],
+          });
+
+          const wpRes = await fetch('/api/agent/workspace-plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: plan.actionQuery || text, lang: 'en', provider, model }),
+            body: JSON.stringify({ prompt: text, kind, provider, model }),
           });
-          const sData = await sRes.json();
-          if (!sRes.ok) throw new Error(sData.error || 'Search failed');
-          const answer = sData.answer || plan.summary;
+          const wpData = (await wpRes.json()) as AgentPlanData & { error?: string };
+          if (!wpRes.ok) throw new Error(wpData.error || 'Failed to create build plan');
+
+          planPromptsRef.current[agentId] = text;
           updateAgent({
-            text: answer,
-            sources: sData.sources || [],
-            actionLabel: 'Open in Browser',
+            category: kind,
+            text: wpData.summary,
+            planData: wpData,
+            planStatus: 'awaiting',
+            liveBusy: false,
+            liveStatus: 'Waiting for your choices to start building',
+            steps: steps.map((s) => ({ ...s, status: 'done' as const })),
+          });
+        } else if (plan.category === 'search') {
+          const researchQuery = (plan.actionQuery || text).trim();
+          updateAgent({
+            text: `Opened a live Browser tab to research “${researchQuery}”...`,
+            actionLabel: 'View Research Tab',
             actionView: 'browser',
+            liveStatus: `Searching live web for “${researchQuery}”...`,
+            liveBusy: true,
             steps: [...steps],
           });
+          pendingResearchContextRef.current = {
+            agentId,
+            convId: persistConvId,
+            uid,
+            canPersist,
+            baseCount,
+            model,
+            baseMsg: { ...finalAgentMsg },
+            persistReadyPromise,
+          };
+          deferredToBrowser = true;
+          setBrowserMounted(true);
+          setBrowserResearchRequest({ id: Date.now(), query: researchQuery });
+          handleSelectView('browser');
         } else if (plan.category === 'media') {
-          const mediaResult = await handleGenerateMediaPlan(plan.actionQuery || text, 30);
+          const wpRes = await fetch('/api/agent/workspace-plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: text, kind: 'video', provider, model }),
+          });
+          const wpData = (await wpRes.json()) as AgentPlanData & { error?: string };
+          if (!wpRes.ok) throw new Error(wpData.error || 'Failed to create video plan');
+
+          planPromptsRef.current[agentId] = text;
           updateAgent({
-            text: mediaResult.summary,
-            isError: !mediaResult.ok,
-            actionLabel: mediaResult.ok ? 'Open Media Studio' : undefined,
-            actionView: mediaResult.ok ? 'media' : undefined,
-            steps: [...steps],
+            category: 'video',
+            text: wpData.summary,
+            planData: wpData,
+            planStatus: 'awaiting',
+            liveBusy: false,
+            liveStatus: 'Waiting for your choices to start creating video',
+            steps: steps.map((s) => ({ ...s, status: 'done' as const })),
           });
         } else {
           if ((bridgeConnected || skydiveMode) && osActions.length > 0) {
+            updateAgent({ liveStatus: 'Running desktop actions...', liveBusy: true });
             await handleRunAllOsActions(agentId, osActions);
+            updateAgent({ liveStatus: 'Desktop actions completed', liveBusy: false });
+          } else {
+            updateAgent({ liveStatus: 'Done', liveBusy: false });
           }
         }
       } catch (err) {
@@ -637,11 +1092,201 @@ export default function App() {
           actionView: isKeyError ? 'settings' : undefined,
         });
       } finally {
+        if (!deferredToBrowser && canPersist && uid && persistConvId) {
+          const convIdToSave = persistConvId;
+          const msgToSave = { ...finalAgentMsg };
+          const totalCount = baseCount + 2;
+          void (async () => {
+            try {
+              await persistReadyPromise;
+              await saveMessageRecord(convIdToSave, uid, msgToSave);
+              await updateConversationSummary({
+                id: convIdToSave,
+                preview: (msgToSave.text || text).trim().slice(0, 180),
+                messageCount: totalCount,
+                model,
+              });
+            } catch (persistErr) {
+              console.error('Failed to persist agent message:', persistErr);
+            }
+          })();
+        }
         setCursorVisible(false);
         setIsBusy(false);
       }
     },
-    [provider, model, thinkingLevel, vibeMode, skydiveMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions]
+    [authUser?.uid, authUser?.emailVerified, provider, model, thinkingLevel, vibeMode, skydiveMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions, handleSelectView]
+  );
+
+  const handleStartPlanBuild = useCallback(
+    async (messageId: string, answers: Record<string, string>, skipped = false) => {
+      const targetMsg = messages.find((m) => m.id === messageId);
+      const plan = targetMsg?.planData;
+      if (!targetMsg || !plan) return;
+
+      const kind = plan.kind;
+      const originalPrompt = planPromptsRef.current[messageId] || plan.title || targetMsg.text;
+      const tabId = `ed-${Date.now()}`;
+      const cleanAnswers: Record<string, string> = {};
+      if (!skipped) {
+        for (const [k, v] of Object.entries(answers)) {
+          if (v && v.trim()) cleanAnswers[k] = v.trim();
+        }
+      }
+
+      const initialTab: EditorTab = {
+        id: tabId,
+        title: plan.title || (kind === 'video' ? 'Video Build' : 'App Build'),
+        kind,
+        prompt: originalPrompt,
+        status: 'writing',
+        currentAction:
+          kind === 'video' ? 'Opening video code studio & generating scenes...' : 'Generating project files...',
+        files: plan.files.map((name) => {
+          const ext = name.split('.').pop()?.toLowerCase() ?? '';
+          return {
+            name,
+            language: ext === 'html' ? 'html' : ext === 'css' ? 'css' : 'javascript',
+            content: '',
+          };
+        }),
+        activeFile: plan.files[0] || 'index.html',
+        createdAt: Date.now(),
+        aspectRatio: cleanAnswers.aspect?.includes('9:16')
+          ? '9:16'
+          : cleanAnswers.aspect?.includes('1:1')
+            ? '1:1'
+            : '16:9',
+        messageId,
+      };
+
+      setEditorTabs((prev) => [...prev, initialTab]);
+      setActiveEditorTabId(tabId);
+      setEditorMounted(true);
+      handleSelectView('editor');
+
+      const patchMsg = (patch: Partial<ChatMessage>) => {
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, ...patch } : m)));
+      };
+
+      patchMsg({
+        planStatus: skipped ? 'skipped' : 'building',
+        planAnswers: cleanAnswers,
+        codeTabId: tabId,
+        codeTabKind: kind,
+        liveBusy: true,
+        liveStatus:
+          kind === 'video'
+            ? 'Generating video animation & player code...'
+            : 'Generating app code...',
+      });
+
+      try {
+        const res = await fetch('/api/agent/workspace-build', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: originalPrompt,
+            kind,
+            plan,
+            answers: cleanAnswers,
+            provider,
+            model,
+          }),
+        });
+        const data = (await res.json()) as {
+          title?: string;
+          summary?: string;
+          aspectRatio?: '16:9' | '9:16' | '1:1';
+          files?: Array<{ name: string; language: string; content: string }>;
+          error?: string;
+        };
+        if (!res.ok) throw new Error(data.error || 'Failed to generate code');
+
+        const generatedFiles = data.files ?? [];
+        const finalTitle = data.title || plan.title;
+
+        // Stream each file visibly into the live editor tab so the user watches it type
+        setEditorTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId
+              ? {
+                  ...t,
+                  title: finalTitle,
+                  aspectRatio: data.aspectRatio ?? t.aspectRatio,
+                  files: generatedFiles.map((f) => ({ ...f, content: '' })),
+                  activeFile: generatedFiles[0]?.name || t.activeFile,
+                }
+              : t
+          )
+        );
+
+        for (let fIdx = 0; fIdx < generatedFiles.length; fIdx++) {
+          const file = generatedFiles[fIdx];
+          const actionText = `Writing ${file.name} (${fIdx + 1}/${generatedFiles.length})...`;
+          patchMsg({ liveStatus: actionText, liveBusy: true });
+          setEditorTabs((prev) =>
+            prev.map((t) =>
+              t.id === tabId ? { ...t, activeFile: file.name, currentAction: actionText } : t
+            )
+          );
+
+          const full = file.content;
+          const chunkSize = Math.max(40, Math.ceil(full.length / 26));
+          for (let pos = chunkSize; pos <= full.length + chunkSize; pos += chunkSize) {
+            const slice = full.slice(0, Math.min(pos, full.length));
+            setEditorTabs((prev) =>
+              prev.map((t) =>
+                t.id === tabId
+                  ? {
+                      ...t,
+                      files: t.files.map((ef) =>
+                        ef.name === file.name ? { ...ef, content: slice } : ef
+                      ),
+                    }
+                  : t
+              )
+            );
+            if (pos < full.length) {
+              await new Promise((resolve) => window.setTimeout(resolve, 26));
+            }
+          }
+        }
+
+        const doneStatus =
+          kind === 'video'
+            ? 'Video & code ready — preview live in Video tab'
+            : 'Build complete — ready to preview & edit';
+
+        setEditorTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId ? { ...t, status: 'ready', currentAction: doneStatus } : t
+          )
+        );
+        patchMsg({
+          text: data.summary || targetMsg.text,
+          planStatus: 'done',
+          liveBusy: false,
+          liveStatus: doneStatus,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Build failed';
+        setEditorTabs((prev) =>
+          prev.map((t) =>
+            t.id === tabId
+              ? { ...t, status: 'error', currentAction: message, error: message }
+              : t
+          )
+        );
+        patchMsg({
+          isError: true,
+          liveBusy: false,
+          liveStatus: message,
+          planStatus: 'awaiting',
+        });
+      }
+    },
+    [messages, provider, model, handleSelectView]
   );
 
   useEffect(() => {
@@ -672,8 +1317,8 @@ export default function App() {
   const navItems: Array<{ id: ViewId; label: string; icon: typeof MessageSquare }> = [
     { id: 'chat', label: 'Agent', icon: MessageSquare },
     { id: 'browser', label: 'Browser', icon: Globe },
+    { id: 'editor', label: 'Code', icon: Code2 },
     { id: 'skills', label: 'Skills', icon: Plug },
-    { id: 'media', label: 'Media', icon: Film },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
     { id: 'hack', label: 'Security', icon: Shield },
   ];
@@ -681,26 +1326,15 @@ export default function App() {
   const mobileQuickItems: Array<{ id: ViewId; label: string; icon: typeof MessageSquare }> = [
     { id: 'chat', label: 'Agent', icon: MessageSquare },
     { id: 'browser', label: 'Browser', icon: Globe },
-    { id: 'skills', label: 'Skills', icon: Plug },
+    { id: 'editor', label: 'Code', icon: Code2 },
     { id: 'settings', label: t.nav.settings, icon: Settings },
   ];
 
-  const viewOrder: ViewId[] = ['chat', 'browser', 'skills', 'media', 'terminal', 'hack', 'settings'];
   const activeNavIdx = navItems.findIndex((item) => item.id === view);
-
-  const handleSelectView = (next: ViewId) => {
-    if (next !== view) {
-      const prevIdx = viewOrder.indexOf(view);
-      const nextIdx = viewOrder.indexOf(next);
-      setNavDirection(nextIdx >= prevIdx ? 'forward' : 'backward');
-      setNavTick((k) => k + 1);
-      setView(next);
-    }
-    setMobileMenuOpen(false);
-  };
 
   return (
     <div className="h-dvh flex flex-col md:flex-row overflow-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <MouseSpotlight />
       {/* Desktop collapsible left sidebar */}
       <aside
         className={`relative z-20 hidden md:flex flex-col shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 transition-[width] duration-200 ease-out ${
@@ -736,14 +1370,14 @@ export default function App() {
           <div className="relative flex flex-col gap-1">
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 h-9 rounded-lg bg-neutral-900 shadow-sm dark:bg-white transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              className={`pointer-events-none absolute inset-x-0 top-0 h-9 rounded-lg bg-neutral-900 shadow-sm dark:bg-white transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 activeNavIdx >= 0 ? 'opacity-100' : 'opacity-0'
               }`}
               style={{
                 transform: `translateY(${Math.max(0, activeNavIdx) * 40}px)`,
               }}
             />
-            {navItems.map((item) => {
+            {navItems.map((item, idx) => {
               const Icon = item.icon;
               const active = view === item.id;
               return (
@@ -751,7 +1385,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectView(item.id)}
-                  title={sidebarCollapsed ? item.label : undefined}
+                  title={`${item.label} (Alt+${idx + 1})`}
                   className={`relative z-10 w-full h-9 flex items-center gap-3 rounded-lg text-sm font-medium whitespace-nowrap transition-colors duration-200 ${
                     sidebarCollapsed ? 'justify-center px-0' : 'px-3'
                   } ${
@@ -771,13 +1405,49 @@ export default function App() {
         <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 p-2.5 space-y-1.5">
           <button
             type="button"
+            onClick={() => setHistoryOpen(true)}
+            title="Saved chat history"
+            className={`w-full flex items-center gap-2.5 rounded-lg text-xs font-medium whitespace-nowrap border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:text-neutral-950 hover:bg-neutral-100 dark:hover:text-white dark:hover:bg-neutral-900 transition-all ${
+              sidebarCollapsed ? 'justify-center h-9 px-0' : 'justify-between px-3 py-2'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5 min-w-0">
+              <History className="h-3.5 w-3.5 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">History</span>}
+            </span>
+            {!sidebarCollapsed && (
+              <span className="font-mono text-[10px] text-neutral-400 shrink-0">
+                {authUser ? conversations.length : 'Sign in'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title="Command Palette (Ctrl+K)"
+            className={`w-full flex items-center gap-2.5 rounded-lg text-xs font-medium whitespace-nowrap border border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 hover:bg-neutral-100 dark:hover:text-white dark:hover:bg-neutral-900 transition-all ${
+              sidebarCollapsed ? 'justify-center h-9 px-0' : 'justify-between px-3 py-2'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5 min-w-0">
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Search</span>}
+            </span>
+            {!sidebarCollapsed && (
+              <kbd className="font-mono text-[10px] text-neutral-400 shrink-0">Ctrl+K</kbd>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSkydiveMode((s) => !s)}
             title="Skydive live keyboard & mouse control"
             className={`w-full flex items-center gap-2.5 rounded-lg text-xs font-medium whitespace-nowrap border transition-all ${
-              sidebarCollapsed ? 'justify-center h-10 px-0' : 'justify-between px-3 py-2'
+              sidebarCollapsed ? 'justify-center h-9 px-0' : 'justify-between px-3 py-2'
             } ${
               skydiveMode
-                ? 'anim-sheen bg-lime-400 text-neutral-950 border-lime-500 shadow-sm'
+                ? 'bg-lime-400 text-neutral-950 border-lime-500 shadow-sm'
                 : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-900'
             }`}
           >
@@ -792,21 +1462,39 @@ export default function App() {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleSelectView('settings')}
-            title={sidebarCollapsed ? t.nav.settings : undefined}
-            className={`w-full flex items-center gap-3 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${
-              sidebarCollapsed ? 'justify-center h-10 px-0' : 'px-3 py-2'
-            } ${
-              view === 'settings'
-                ? 'bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-950'
-                : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900'
-            }`}
-          >
-            <Settings className="h-4 w-4 shrink-0" />
-            {!sidebarCollapsed && <span className="truncate">{t.nav.settings}</span>}
-          </button>
+          <div className={`flex items-center gap-1.5 ${sidebarCollapsed ? 'flex-col' : ''}`}>
+            <button
+              type="button"
+              onClick={() => handleSelectView('settings')}
+              title={`${t.nav.settings} (Alt+,)`}
+              className={`flex-1 flex items-center gap-2.5 rounded-lg text-sm font-medium whitespace-nowrap transition-all ${
+                sidebarCollapsed ? 'w-full justify-center h-9 px-0' : 'px-3 py-2'
+              } ${
+                view === 'settings'
+                  ? 'bg-neutral-900 text-white shadow-sm dark:bg-white dark:text-neutral-950'
+                  : 'text-neutral-700 hover:text-neutral-950 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900'
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">{t.nav.settings}</span>}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className={`h-9 rounded-lg inline-flex items-center justify-center border border-neutral-200 dark:border-neutral-800 text-neutral-600 hover:text-neutral-950 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:text-white dark:hover:bg-neutral-900 shrink-0 ${
+                sidebarCollapsed ? 'w-full' : 'w-9'
+              }`}
+            >
+              {theme === 'dark' ? (
+                <Sun key="sun" className="anim-icon-pop h-4 w-4" />
+              ) : (
+                <Moon key="moon" className="anim-icon-pop h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -827,19 +1515,29 @@ export default function App() {
         >
           {t.brand}
         </button>
-        <button
-          type="button"
-          onClick={() => setSkydiveMode((s) => !s)}
-          title="Toggle Skydive mode"
-          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
-            skydiveMode
-              ? 'bg-lime-400 text-neutral-950 border-lime-500'
-              : 'border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
-          }`}
-        >
-          <MousePointer2 className="h-3.5 w-3.5" />
-          {skydiveMode ? 'ON' : 'OFF'}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="h-8 w-8 rounded-lg inline-flex items-center justify-center border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          >
+            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSkydiveMode((s) => !s)}
+            title="Toggle Skydive mode"
+            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
+              skydiveMode
+                ? 'bg-lime-400 text-neutral-950 border-lime-500'
+                : 'border-neutral-200 dark:border-neutral-800 text-neutral-600 dark:text-neutral-300'
+            }`}
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+            {skydiveMode ? 'ON' : 'OFF'}
+          </button>
+        </div>
       </header>
 
       {/* Mobile slide-over drawer */}
@@ -887,10 +1585,26 @@ export default function App() {
             <div className="shrink-0 border-t border-neutral-200 dark:border-neutral-800 p-3 space-y-2">
               <button
                 type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setHistoryOpen(true);
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <History className="h-4 w-4" />
+                  Chat History
+                </span>
+                <span className="font-mono text-[10px] text-neutral-400">
+                  {authUser ? conversations.length : 'Sign in'}
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setSkydiveMode((s) => !s)}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border ${
                   skydiveMode
-                    ? 'anim-sheen bg-lime-400 text-neutral-950 border-lime-500'
+                    ? 'bg-lime-400 text-neutral-950 border-lime-500'
                     : 'border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300'
                 }`}
               >
@@ -928,7 +1642,11 @@ export default function App() {
         )}
         <div
           key={view}
-          className={`h-full ${navDirection === 'forward' ? 'anim-view-forward' : 'anim-view-backward'}`}
+          className={
+            view === 'browser' || view === 'editor'
+              ? 'hidden'
+              : `h-full ${navDirection === 'forward' ? 'anim-view-forward' : 'anim-view-backward'}`
+          }
         >
           {view === 'chat' && (
             <ChatHub
@@ -948,8 +1666,13 @@ export default function App() {
               onToggleVibeMode={() => setVibeMode((v) => !v)}
               onToggleSkydiveMode={() => setSkydiveMode((s) => !s)}
               onSend={handleSendChat}
-              onClear={() => setMessages([])}
+              onClear={handleNewChat}
+              onOpenHistory={() => setHistoryOpen(true)}
+              historyCount={conversations.length}
+              cloudSignedIn={Boolean(authUser)}
               onNavigate={handleSelectView}
+              onOpenCodeTab={handleOpenCodeTab}
+              onStartPlanBuild={handleStartPlanBuild}
               onRunOsAction={handleRunOsAction}
               onRunAllOsActions={handleRunAllOsActions}
               micAllowed={permissions.microphone}
@@ -971,17 +1694,6 @@ export default function App() {
               bridgeConnected={bridgeConnected}
               onExecuteBridgeAction={executeBridgeAction}
               onNavigate={handleSelectView}
-            />
-          )}
-          {view === 'browser' && (
-            <BrowserPanel
-              provider={provider}
-              model={model}
-              isStandalone={false}
-              onToggleStandalone={() => {
-                setBrowserStandalone(true);
-                window.history.replaceState({}, '', `${window.location.pathname}?mode=browser`);
-              }}
             />
           )}
           {view === 'skills' && (
@@ -1053,6 +1765,55 @@ export default function App() {
             />
           )}
         </div>
+        {(browserMounted || view === 'browser') && (
+          <div
+            className={
+              view === 'browser'
+                ? `h-full ${navDirection === 'forward' ? 'anim-view-forward' : 'anim-view-backward'}`
+                : 'hidden'
+            }
+          >
+            <BrowserPanel
+              provider={provider}
+              model={model}
+              isStandalone={false}
+              researchRequest={browserResearchRequest}
+              onResearchConsumed={handleResearchConsumed}
+              onResearchComplete={handleResearchComplete}
+              onReturnToChat={() => handleSelectView('chat')}
+              onToggleStandalone={() => {
+                setBrowserStandalone(true);
+                window.history.replaceState({}, '', `${window.location.pathname}?mode=browser`);
+              }}
+            />
+          </div>
+        )}
+        {(editorMounted || view === 'editor') && (
+          <div
+            className={
+              view === 'editor'
+                ? `h-full ${navDirection === 'forward' ? 'anim-view-forward' : 'anim-view-backward'}`
+                : 'hidden'
+            }
+          >
+            <CodeEditorPanel
+              tabs={editorTabs}
+              activeTabId={activeEditorTabId}
+              onSelectTab={setActiveEditorTabId}
+              onCloseTab={handleCloseEditorTab}
+              onNewTab={handleNewEditorTab}
+              onSelectFile={handleSelectEditorFile}
+              onUpdateFile={handleUpdateEditorFile}
+              onAddFile={handleAddEditorFile}
+              onUpdateAspectRatio={handleUpdateEditorAspectRatio}
+              onQuickBuildPrompt={(prompt) => {
+                handleSelectView('chat');
+                void handleSendChat(prompt);
+              }}
+              onReturnToChat={() => handleSelectView('chat')}
+            />
+          </div>
+        )}
       </main>
 
       {/* Mobile bottom bar */}
@@ -1098,6 +1859,44 @@ export default function App() {
       {cyperIntroKey !== null && (
         <CyperIntroOverlay key={cyperIntroKey} onDone={() => setCyperIntroKey(null)} />
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        currentView={view}
+        theme={theme}
+        skydiveMode={skydiveMode}
+        vibeMode={vibeMode}
+        sidebarCollapsed={sidebarCollapsed}
+        model={model}
+        modelProfiles={modelProfiles}
+        onNavigate={handleSelectView}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onToggleSkydive={() => setSkydiveMode((s) => !s)}
+        onToggleVibeMode={() => setVibeMode((v) => !v)}
+        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+        onClearChat={handleNewChat}
+        onSelectModel={(nextProvider, nextModel) => {
+          setProvider(nextProvider);
+          setModel(nextModel);
+        }}
+      />
+
+      <ChatHistoryDrawer
+        open={historyOpen}
+        user={authUser}
+        authLoading={authLoading}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        loadingMessages={loadingHistory}
+        onClose={() => setHistoryOpen(false)}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+        onNewChat={handleNewChat}
+        onSelectConversation={handleSelectConversation}
+        onRenameConversation={handleRenameConversation}
+        onDeleteConversation={handleDeleteConversation}
+      />
     </div>
   );
 }

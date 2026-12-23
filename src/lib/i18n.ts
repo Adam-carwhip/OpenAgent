@@ -119,7 +119,7 @@ export const copy = {
     send: 'Send',
     voiceStart: 'Voice input',
     voiceStop: 'Stop voice',
-    emptyTitle: 'Ready to control your PC',
+    emptyTitle: 'Your dream is real here',
     emptyDesc:
       'Ask to open any real app on your computer (VS Code, Godot, Chrome, Terminal), search the live web, or turn on Skydive mode to drive your real mouse and keyboard.',
     clearChat: 'New session',

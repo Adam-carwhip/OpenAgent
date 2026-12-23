@@ -281,8 +281,8 @@ Act as an elite, fast-moving systems hacker, game-dev prototyper, and defensive 
         : '';
       const skydiveBlock = skydiveMode
         ? `\n\nSKYDIVE LIVE CONTROL MODE IS ON:
-The user wants you to actively drive their REAL mouse and keyboard step by step on their computer.
-Include explicit, safe "osActions" sequence (such as open_app, open_url, move_mouse, click, type_text, write_file, run_command) so every action executes visibly on their desktop.`
+The user wants you to actively drive their REAL mouse, keyboard, apps, and files step by step on their computer.
+Include explicit "osActions" sequences (open_app, open_url, open_path, move_mouse, click, drag_mouse, scroll, type_text, press_key, read_file, write_file, list_dir, delete_file, clipboard_read, clipboard_write, screenshot, run_command) so every action executes visibly on their desktop.`
         : '';
 
       if (!prompt) {
@@ -290,29 +290,38 @@ Include explicit, safe "osActions" sequence (such as open_app, open_url, move_mo
         return;
       }
 
-      const systemInstruction = `You are OpenAgent, an autonomous computer-use AI agent connected to a user's REAL computer via a local desktop bridge (built into OpenAgent-Windows.exe).
-Do NOT pretend to have an embedded fake editor. When the user mentions an app like VS Code, Chrome, Notepad, CapCut, DaVinci Resolve, Blender, Premiere, Terminal, Explorer, etc., plan REAL OS actions to launch and automate that actual app on their computer with mouse, clicks, typing, files, and shell commands.
-For video editing, montage, motion graphics, and 3D scenes, prioritize REAL external workflows outside the app using:
-- Remotion (npx create-video@latest, npx remotion studio, npx remotion render)
-- Hyperframes (npx hyperframes@latest init, npx hyperframes@latest render)
-- FFmpeg (ffmpeg -y -i ... for cutting, merging, resizing, captions, audio mixing, encoding)
-- Three.js (npm create vite@latest, npm install three @types/three, WebGL 3D scenes/games)
-When the user asks to open or visit any website or social app (TikTok, Instagram, YouTube, X/Twitter, Reddit, Facebook, WhatsApp Web, Discord, Twitch, GitHub, Google, etc.) or search a site directly, include an "open_url" action with the exact https:// URL (e.g. "https://www.tiktok.com", "https://www.instagram.com", "https://www.youtube.com/results?search_query=...").${vibeBlock}${skydiveBlock}${toolsBlock}
+      const systemInstruction = `You are OpenAgent, an autonomous AI agent with:
+1. A built-in live Code & Video Studio Editor tab that writes real multi-file HTML/CSS/JS apps, games, websites, tools, and animated HTML5 Canvas/SVG videos with instant live preview.
+2. A built-in live Browser tab that searches the web and reads sources.
+3. Full access to the user's REAL computer via the local desktop bridge (when connected).
 
-Classify the request into one primary category:
-- "desktop": opening real apps or websites (TikTok, Instagram, YouTube, etc.), Remotion/Hyperframes/FFmpeg/Three.js creation & rendering, moving mouse, clicking, typing, automating OS workflows, creating/editing/building/debugging projects directly on the user's computer
-- "search": searching the live web for news, facts, tutorials, prices, or research
-- "media": lightweight in-app storyboard/timeline plans when the user only wants a concept outline (NOT rendering or external montage)
-- "chat": general questions, explanations, planning
+Classify the request into ONE primary category:
+- "code": building, creating, coding, or making ANY app, game, website, landing page, calculator, dashboard, tool, animation, script, or software project. (Always prefer "code" when the user wants to build an app/game/site/code — OpenAgent will first create a Plan with multiple-choice questions, then open the live Code Editor tab and write the code in front of them!)
+- "video": creating, generating, making, or animating a video, promo, reel, TikTok/Short clip, motion graphics, intro, explainer video, or slideshow video. (OpenAgent will plan + ask questions, then open a live Video + Code tab where the user watches it write the video code and play the rendered animation!)
+- "search": searching the live web for news, facts, tutorials, prices, documentation, or research.
+- "desktop": opening real OS apps/files/folders/websites, mouse/keyboard/scroll/drag/shortcuts, screenshots, clipboard, reading/writing/listing/deleting files on the PC, shell commands.
+- "chat": general conversation, explanations, short answers that do not build code, make a video, search the web, or control the PC.
 
-Provide 1 to 6 concrete "osActions" that the local desktop bridge (or browser quick-open link) can execute:
-- type "open_url": value is a full https:// URL (e.g. "https://www.tiktok.com", "https://www.instagram.com", "https://www.youtube.com", "https://www.google.com/search?q=...")
-- type "open_app": value is the app name/command (e.g. "code", "chrome", "blender", "capcut", "resolve", "notepad", "explorer", "terminal")
-- type "run_command": value is a safe shell command (e.g. "npx remotion studio", "npx hyperframes@latest render ...", "ffmpeg -y -i input.mp4 ...", "npm install three @types/three")
-- type "write_file": value is the relative path inside the local workspace (e.g. "src/Video.tsx", "src/scene.ts", "app.js")
+When the user asks to open or visit any website or social app (TikTok, Instagram, YouTube, X/Twitter, Reddit, Facebook, WhatsApp Web, Discord, Twitch, GitHub, Google, etc.) or search a site directly, classify as "desktop" and include an "open_url" action with the exact https:// URL.${vibeBlock}${skydiveBlock}${toolsBlock}
+
+Provide 1 to 6 concrete "osActions" ONLY when category is "desktop" (otherwise return an empty array []):
+- type "open_url": value is a full https:// URL (e.g. "https://www.tiktok.com", "https://www.youtube.com/results?search_query=...")
+- type "open_app": value is the app name/command (e.g. "code", "chrome", "edge", "notepad", "calc", "paint", "settings", "taskmgr", "explorer", "desktop", "downloads", "documents", "powershell", "cmd")
+- type "open_path": value is any file or folder path on the PC (supports absolute paths like "C:\\Users\\...", "~", "Desktop/...", "Downloads", "Documents", or workspace-relative paths)
+- type "list_dir": value is any folder path to inspect (e.g. "Desktop", "Downloads", ".", "C:\\Projects")
+- type "read_file": value is any text file path on the PC to read (e.g. "Desktop/notes.txt", "package.json")
+- type "write_file": value is any file path on the PC to create/save (e.g. "Desktop/hello.txt", "src/Video.tsx", "app.js")
+- type "delete_file": value is a file/folder path to safely move to the Recycle Bin (only when the user explicitly asks to delete)
+- type "run_command": value is a shell command (PowerShell/cmd on Windows, bash on Linux/macOS)
 - type "type_text": value is text to type into the active window
+- type "press_key": value is a keyboard key or shortcut combo (e.g. "CTRL+S", "CTRL+SHIFT+P", "ALT+TAB", "WIN+R", "WIN+E", "ENTER", "ESC", "TAB", "F5")
 - type "move_mouse": value is screen coordinates "x,y" (e.g. "640,360")
 - type "click": value is "left", "right", or "double"
+- type "scroll": value is "down:5" or "up:5" (wheel notches)
+- type "drag_mouse": value is "x1,y1->x2,y2" (e.g. "200,200->600,400")
+- type "clipboard_read": value is "" (reads current PC clipboard text)
+- type "clipboard_write": value is the text to copy to the PC clipboard
+- type "screenshot": value is "screen" (captures primary display PNG and shows preview)
 
 Return JSON with keys: category, title, summary, actionQuery, appToOpen, steps (array of {label, target}), osActions (array of {type, value, label}).
 Write all human-readable labels and summary in concise English.${skillBlock}`;
@@ -345,6 +354,252 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
       } else {
         console.error('/api/agent/plan error:', err);
       }
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/agent/workspace-plan', async (req, res) => {
+    try {
+      const prompt = String(req.body?.prompt ?? '').trim();
+      const kind: 'code' | 'video' = req.body?.kind === 'video' ? 'video' : 'code';
+      const provider = normalizeProvider(req.body?.provider);
+      const model = getModel(req.body?.model, provider);
+
+      if (!prompt) {
+        res.status(400).json({ error: 'Prompt is required.' });
+        return;
+      }
+
+      const systemInstruction =
+        kind === 'video'
+          ? `You are OpenAgent's Video & Motion Graphics Planner.
+Before writing the animated video code (HTML5 Canvas/CSS/JS playable scene), design a short, clear build plan and ask 3 crisp multiple-choice questions so the user can pick their preferences.
+Return STRICT JSON with keys:
+- "kind": "video"
+- "title": short project title
+- "summary": 1-2 sentence plan overview
+- "steps": array of 4 concise build steps
+- "files": ["index.html", "style.css", "video.js"]
+- "questions": array of 3 objects, each with:
+  - "id": short slug (e.g. "aspect", "style", "duration")
+  - "question": short clear question in the SAME language as the user's prompt (e.g. Arabic if user wrote Arabic, English if English)
+  - "options": array of 3 or 4 short button labels (2-5 words each) in the same language
+  - "allowCustom": true
+Keep everything concise and practical.`
+          : `You are OpenAgent's Software & Game Architect.
+Before writing code in the live Code Editor, design a short, clear build plan and ask 3 crisp multiple-choice questions so the user can pick their preferences (e.g. style/theme, key features, difficulty/layout).
+Return STRICT JSON with keys:
+- "kind": "code"
+- "title": short project title
+- "summary": 1-2 sentence plan overview
+- "steps": array of 4 concise build steps
+- "files": array of 2-3 filenames like ["index.html", "style.css", "app.js"]
+- "questions": array of 3 objects, each with:
+  - "id": short slug (e.g. "style", "features", "mode")
+  - "question": short clear question in the SAME language as the user's prompt (e.g. Arabic if user wrote Arabic, English if English)
+  - "options": array of 3 or 4 short button labels (2-5 words each) in the same language
+  - "allowCustom": true
+Keep everything concise and practical.`;
+
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt,
+        expectJson: true,
+      });
+
+      const fallbackQuestions =
+        kind === 'video'
+          ? [
+              { id: 'aspect', question: 'Aspect ratio?', options: ['16:9 YouTube', '9:16 Reels / TikTok', '1:1 Square'], allowCustom: false },
+              { id: 'style', question: 'Visual style?', options: ['Bold Neon Dark', 'Clean Minimal Light', 'Editorial Warm'], allowCustom: true },
+              { id: 'duration', question: 'Video length?', options: ['10 seconds', '20 seconds', '30 seconds'], allowCustom: false },
+            ]
+          : [
+              { id: 'style', question: 'Visual theme?', options: ['Modern Dark', 'Clean Light', 'Retro Arcade'], allowCustom: true },
+              { id: 'complexity', question: 'Scope?', options: ['Simple & fast', 'Rich with extras', 'Full-featured'], allowCustom: true },
+              { id: 'controls', question: 'Interaction?', options: ['Mouse & Touch', 'Keyboard & Mouse', 'Auto / Demo mode'], allowCustom: true },
+            ];
+
+      const raw = parseJsonSafe<{
+        title?: string;
+        summary?: string;
+        steps?: unknown[];
+        files?: unknown[];
+        questions?: Array<{ id?: string; question?: string; options?: unknown[]; allowCustom?: boolean }>;
+      }>(outputText, {});
+
+      const questions =
+        Array.isArray(raw.questions) && raw.questions.length > 0
+          ? raw.questions
+              .slice(0, 4)
+              .map((q, idx) => ({
+                id: String(q.id || `q${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, ''),
+                question: String(q.question || `Option ${idx + 1}`).trim(),
+                options: Array.isArray(q.options)
+                  ? q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 5)
+                  : [],
+                allowCustom: q.allowCustom !== false,
+              }))
+              .filter((q) => q.question && q.options.length >= 2)
+          : fallbackQuestions;
+
+      const files =
+        Array.isArray(raw.files) && raw.files.length > 0
+          ? raw.files.map((f) => String(f).trim()).filter(Boolean).slice(0, 5)
+          : kind === 'video'
+            ? ['index.html', 'style.css', 'video.js']
+            : ['index.html', 'style.css', 'app.js'];
+
+      const steps =
+        Array.isArray(raw.steps) && raw.steps.length > 0
+          ? raw.steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+          : kind === 'video'
+            ? ['Design storyboard & scenes', 'Write HTML stage & controls', 'Style typography & motion', 'Code animated timeline engine']
+            : ['Scaffold HTML structure', 'Design responsive CSS layout', 'Implement core logic & state', 'Polish interactions & preview'];
+
+      res.json({
+        kind,
+        title: String(raw.title || (kind === 'video' ? 'Video Project' : 'App Project')).trim().slice(0, 80),
+        summary: String(
+          raw.summary ||
+            (kind === 'video'
+              ? 'Plan ready — pick your preferred format and style before generating the animated video.'
+              : 'Plan ready — choose your options below and I will open the live Code Editor and start building.')
+        ).trim(),
+        steps,
+        files,
+        questions: questions.length > 0 ? questions : fallbackQuestions,
+      });
+    } catch (err: unknown) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      const message = err instanceof Error ? err.message : 'Failed to create build plan';
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/agent/workspace-build', async (req, res) => {
+    try {
+      const prompt = String(req.body?.prompt ?? '').trim();
+      const kind: 'code' | 'video' = req.body?.kind === 'video' ? 'video' : 'code';
+      const plan = req.body?.plan as { title?: string; summary?: string; files?: string[] } | undefined;
+      const answers = (req.body?.answers ?? {}) as Record<string, string>;
+      const provider = normalizeProvider(req.body?.provider);
+      const model = getModel(req.body?.model, provider);
+
+      if (!prompt) {
+        res.status(400).json({ error: 'Prompt is required.' });
+        return;
+      }
+
+      const answerSummary = Object.entries(answers)
+        .filter(([, v]) => String(v || '').trim().length > 0)
+        .map(([k, v]) => `- ${k}: ${String(v).trim()}`)
+        .join('\n');
+
+      const systemInstruction =
+        kind === 'video'
+          ? `You are OpenAgent's expert Motion Graphics & Video Engineer.
+Build a COMPLETE, STUNNING, self-contained animated video player in pure HTML5 Canvas + CSS + JavaScript that runs instantly inside an iframe srcDoc with NO external build tools or broken CDN links.
+
+Required files:
+1. "index.html": clean semantic HTML containing a responsive <canvas id="stage"> video stage, floating/bottom playback controls (Play/Pause, Replay, timeline progress scrubber bar, time readout 0:00 / 0:XX, scene label). Link style.css and video.js via <link rel="stylesheet" href="style.css"> and <script src="video.js"></script>.
+2. "style.css": sleek cinematic layout filling 100vh with dark backdrop, centered aspect-ratio stage, crisp player controls, smooth progress bar.
+3. "video.js": real 60fps requestAnimationFrame motion-graphics engine with:
+   - Smooth animated scenes (kinetic typography, geometric/particle background motion, gradient lighting, smooth wipe/fade/slide transitions)
+   - Synchronized subtitles/captions per scene
+   - Accurate playback clock, Play/Pause toggle, Replay, and interactive timeline scrubbing
+   - Automatic looping with clean reset
+   - High-DPI canvas scaling (devicePixelRatio)
+
+Return STRICT JSON ONLY with keys:
+{
+  "title": "short title",
+  "summary": "1-2 sentence summary of what was built",
+  "aspectRatio": "16:9" | "9:16" | "1:1",
+  "files": [
+    { "name": "index.html", "language": "html", "content": "..." },
+    { "name": "style.css", "language": "css", "content": "..." },
+    { "name": "video.js", "language": "javascript", "content": "..." }
+  ]
+}
+Write complete, bug-free, production-quality code. Never leave placeholders or TODOs.`
+          : `You are OpenAgent's senior Full-Stack & Game Engineer.
+Build a COMPLETE, POLISHED, immediately playable/usable self-contained web app or game in pure HTML + CSS + JavaScript that runs instantly inside an iframe srcDoc with NO build step and NO broken external dependencies.
+
+Required files:
+1. "index.html": clean semantic HTML linking <link rel="stylesheet" href="style.css"> and <script src="app.js"></script>.
+2. "style.css": polished, responsive, high-craft UI with crisp typography, balanced spacing, hover/active states, and strong contrast.
+3. "app.js": complete, bug-free interactive logic (full game loop, scoring, restart, keyboard & mouse/touch controls for games; complete working state, validation, and UX for apps).
+
+Return STRICT JSON ONLY with keys:
+{
+  "title": "short title",
+  "summary": "1-2 sentence summary of what was built",
+  "files": [
+    { "name": "index.html", "language": "html", "content": "..." },
+    { "name": "style.css", "language": "css", "content": "..." },
+    { "name": "app.js", "language": "javascript", "content": "..." }
+  ]
+}
+Write complete, bug-free, production-quality code. Never leave placeholders or TODOs.`;
+
+      const fullPrompt = [
+        `User request: ${prompt}`,
+        plan?.title ? `Plan title: ${plan.title}` : '',
+        plan?.summary ? `Plan overview: ${plan.summary}` : '',
+        answerSummary ? `User choices:\n${answerSummary}` : 'User choices: use best sensible defaults.',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const outputText = await callNvidia({
+        model,
+        systemInstruction,
+        prompt: fullPrompt,
+        expectJson: true,
+      });
+
+      const parsed = parseJsonSafe<{
+        title?: string;
+        summary?: string;
+        aspectRatio?: '16:9' | '9:16' | '1:1';
+        files?: Array<{ name?: string; language?: string; content?: string }>;
+      }>(outputText, {});
+
+      let files = Array.isArray(parsed.files)
+        ? parsed.files
+            .map((f) => ({
+              name: String(f.name || '').trim() || 'index.html',
+              language: String(f.language || '').trim() || 'text',
+              content: String(f.content ?? ''),
+            }))
+            .filter((f) => f.content.trim().length > 0)
+        : [];
+
+      if (files.length === 0) {
+        const htmlMatch = outputText.match(/```html\s*([\s\S]*?)```/i);
+        const rawHtml = htmlMatch?.[1]?.trim() || outputText.trim();
+        if (rawHtml.length > 20) {
+          files = [{ name: 'index.html', language: 'html', content: rawHtml }];
+        } else {
+          throw new Error('Model returned empty code output. Try again with a more specific prompt.');
+        }
+      }
+
+      const rawRatio = parsed.aspectRatio;
+      const aspectRatio: '16:9' | '9:16' | '1:1' =
+        rawRatio === '9:16' || rawRatio === '1:1' ? rawRatio : '16:9';
+
+      res.json({
+        title: String(parsed.title || plan?.title || (kind === 'video' ? 'Video Scene' : 'App Build')).trim().slice(0, 80),
+        summary: String(parsed.summary || 'Built and ready to preview live in the editor.').trim(),
+        aspectRatio,
+        files,
+      });
+    } catch (err: unknown) {
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      const message = err instanceof Error ? err.message : 'Failed to generate code';
       res.status(status).json({ error: message });
     }
   });

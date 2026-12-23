@@ -1,0 +1,186 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored privately per account owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Private email address accessible only to the owner."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Metadata for a saved chat conversation belonging to one user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this conversation (immutable)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Conversation title derived from the opening prompt or renamed by the user."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Short preview snippet of the latest message."
+        },
+        "messageCount": {
+          "type": "number",
+          "description": "Total number of messages stored in the conversation (0..5000)."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Active NVIDIA NIM model ID used in this conversation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "title", "lastMessagePreview", "messageCount", "model", "createdAt", "updatedAt"]
+    },
+    "ChatMessageRecord": {
+      "title": "ChatMessageRecord",
+      "description": "Single persisted message inside a conversation subcollection (without base64 screenshot blobs).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns the parent conversation (immutable)."
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent conversation document ID (immutable)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "agent"],
+          "description": "Message author role."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32000,
+          "description": "Plain text body of the message."
+        },
+        "time": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Formatted clock label captured when the message was created."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["desktop", "search", "media", "chat"],
+          "description": "Optional agent category classification."
+        },
+        "isError": {
+          "type": "boolean",
+          "description": "Whether this message represents an error response."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Optional bounded list (max 15) of agent execution steps."
+        },
+        "osActions": {
+          "type": "array",
+          "description": "Optional bounded list (max 15) of desktop action metadata (no base64 images)."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Optional bounded list (max 10) of web search citation links."
+        },
+        "actionLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional CTA button label."
+        },
+        "actionView": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "description": "Optional target view ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (immutable)."
+        }
+      },
+      "required": ["ownerId", "conversationId", "role", "text", "time", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile documents isolated strictly to their owning user."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Per-user saved chat conversations with title, preview, and message count."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageRecord" },
+      "description": "Individual messages belonging to a parent conversation."
+    }
+  }
+}

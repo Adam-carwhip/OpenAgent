@@ -317,48 +317,46 @@
   transform-origin: top center;
 }
 
-/* Global smooth view, card, modal, and message motion (compositor-only) */
+/* Global calm, smooth view, card, modal, and message motion */
 @keyframes viewEnter {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
 @keyframes viewSlideForward {
   from {
     opacity: 0;
-    transform: translate3d(34px, 6px, 0) scale(0.986);
+    transform: translateX(10px);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translateX(0);
   }
 }
 
 @keyframes viewSlideBackward {
   from {
     opacity: 0;
-    transform: translate3d(-34px, -4px, 0) scale(0.986);
+    transform: translateX(-10px);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translateX(0);
   }
 }
 
 @keyframes navProgressSweep {
   0% {
     transform: scaleX(0);
-    opacity: 1;
+    opacity: 0.9;
   }
-  65% {
+  70% {
     transform: scaleX(1);
-    opacity: 1;
+    opacity: 0.9;
   }
   100% {
     transform: scaleX(1);
@@ -369,29 +367,29 @@
 @keyframes staggerIn {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes msgEnter {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.98);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes slideInLeft {
   from {
     opacity: 0;
-    transform: translateX(-20px);
+    transform: translateX(-16px);
   }
   to {
     opacity: 1;
@@ -411,33 +409,106 @@
 @keyframes modalEnter {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.96);
+    transform: scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
   }
 }
 
 @keyframes hudPop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.94);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 @keyframes skydiveRipple {
   0% {
     transform: scale(0.45);
-    opacity: 0.85;
+    opacity: 0.75;
   }
   100% {
-    transform: scale(2.3);
+    transform: scale(2.1);
     opacity: 0;
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes msgEnterUser {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes msgEnterAgent {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stepPop {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tabPop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes iconPop {
+  from {
+    opacity: 0.5;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -503,92 +574,97 @@
   }
 }
 
-@keyframes sheenSweep {
-  0% {
-    transform: translateX(-140%) skewX(-18deg);
-  }
-  100% {
-    transform: translateX(240%) skewX(-18deg);
-  }
-}
-
 .anim-view-enter {
-  animation: viewEnter 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: viewEnter 180ms ease-out both;
 }
 
 .anim-view-forward {
-  animation: viewSlideForward 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: viewSlideForward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-view-backward {
-  animation: viewSlideBackward 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: viewSlideBackward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-nav-progress {
   transform-origin: left center;
-  animation: navProgressSweep 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, opacity;
+  animation: navProgressSweep 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) section {
-  animation: staggerIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) section:nth-of-type(2) { animation-delay: 45ms; }
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) section:nth-of-type(3) { animation-delay: 90ms; }
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) section:nth-of-type(4) { animation-delay: 135ms; }
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) section:nth-of-type(5) { animation-delay: 180ms; }
-
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) .grid > * {
-  animation: staggerIn 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) .grid > *:nth-child(2) { animation-delay: 35ms; }
-:is(.anim-view-enter, .anim-view-forward, .anim-view-backward) .grid > *:nth-child(3) { animation-delay: 70ms; }
-.anim-view-enter .grid > *:nth-child(4) { animation-delay: 105ms; }
-.anim-view-enter .grid > *:nth-child(5) { animation-delay: 140ms; }
-.anim-view-enter .grid > *:nth-child(6) { animation-delay: 175ms; }
-.anim-view-enter .grid > *:nth-child(7) { animation-delay: 210ms; }
-.anim-view-enter .grid > *:nth-child(8) { animation-delay: 245ms; }
 
 .anim-msg-enter {
-  animation: msgEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: msgEnter 180ms ease-out both;
+}
+
+.anim-msg-user {
+  animation: msgEnterUser 200ms ease-out both;
+}
+
+.anim-msg-agent {
+  animation: msgEnterAgent 200ms ease-out both;
+}
+
+.anim-step-pop {
+  animation: stepPop 160ms ease-out both;
+}
+
+.anim-tab-pop {
+  animation: tabPop 160ms ease-out both;
 }
 
 .anim-sidebar-in {
-  animation: slideInLeft 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideInLeft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-drawer-right {
+  animation: slideInRight 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-backdrop-fade {
-  animation: backdropFade 0.22s ease-out both;
+  animation: backdropFade 180ms ease-out both;
 }
 
 .anim-modal-in {
-  animation: modalEnter 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .anim-hud-pop {
-  animation: hudPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: hudPop 180ms ease-out both;
 }
 
 .anim-skydive-ripple {
-  animation: skydiveRipple 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: skydiveRipple 480ms ease-out forwards;
+}
+
+.anim-float-gentle {
+  /* Kept intentionally still to avoid distracting idle motion */
+}
+
+.anim-live-pulse {
+  animation: livePulse 2.6s ease-in-out infinite;
+}
+
+.anim-icon-pop {
+  animation: iconPop 160ms ease-out both;
+}
+
+.anim-card-hover {
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
+}
+
+.anim-card-hover:hover {
+  box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.18);
+}
+
+.dark .anim-card-hover:hover {
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.55);
+}
+
+.anim-shimmer-bar {
+  position: relative;
 }
 
 .anim-sheen {
   position: relative;
-  overflow: hidden;
-}
-
-.anim-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 45%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
-  animation: sheenSweep 3.8s ease-in-out infinite;
-  pointer-events: none;
 }
 
 .live-aurora-a {
@@ -643,32 +719,19 @@
   will-change: transform;
 }
 
-/* Tactile button, link, input, and sidebar icon micro-motion */
+/* Crisp, subtle button, link, and input transitions (no layout-shifting jumps) */
 button,
 [role="button"],
 a {
-  transition-property: transform, opacity, background-color, border-color, color, box-shadow;
-  transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-button:active:not(:disabled),
-[role="button"]:active:not(:disabled) {
-  transform: scale(0.965);
-}
-
-nav button svg {
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-nav button:hover svg {
-  transform: scale(1.12) rotate(-4deg);
+  transition-property: opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
 }
 
 input,
 textarea,
 select {
-  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
 /* Subtle custom scrollbars */
