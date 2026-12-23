@@ -14,13 +14,18 @@
     "clean": "rm -rf dist dist-server release server.js",
     "lint": "tsc --noEmit"
   },
+  "description": "OpenAgent — Autonomous AI Workspace",
+  "author": "OpenAgent",
   "build": {
     "appId": "com.openagent.desktop",
     "productName": "OpenAgent",
+    "copyright": "Copyright © OpenAgent",
+    "icon": "build/icon.png",
     "asar": false,
     "npmRebuild": false,
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
@@ -30,7 +35,10 @@
       "!node_modules/**/*"
     ],
     "win": {
-      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": true,
+      "requestedExecutionLevel": "asInvoker",
+      "publisherName": "OpenAgent",
       "target": [
         {
           "target": "portable",

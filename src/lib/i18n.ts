@@ -18,16 +18,26 @@ export const FONT_OPTIONS: Array<{
 export const WALLPAPERS: Array<{
   id: WallpaperId;
   name: string;
+  desc?: string;
+  tier?: 'classic' | 'studio';
   className: string;
 }> = [
-  { id: 'doodle', name: 'Doodle', className: 'wp-doodle' },
-  { id: 'solid', name: 'Calm Solid', className: 'wp-solid' },
-  { id: 'grid', name: 'Grid Dots', className: 'wp-grid' },
-  { id: 'topo', name: 'Topography', className: 'wp-topo' },
-  { id: 'waves', name: 'Waves', className: 'wp-waves' },
-  { id: 'emerald', name: 'Muted Sage', className: 'wp-emerald' },
-  { id: 'sand', name: 'Warm Sand', className: 'wp-sand' },
-  { id: 'cyper', name: 'Cyper', className: 'wp-cyper' },
+  { id: 'carbon', name: 'Carbon Weave', desc: 'Twill fiber', tier: 'studio', className: 'wp-carbon' },
+  { id: 'brushed', name: 'Brushed Metal', desc: 'Titanium grain', tier: 'studio', className: 'wp-brushed' },
+  { id: 'noise', name: 'Film Grain', desc: '35mm matte', tier: 'studio', className: 'wp-noise' },
+  { id: 'linen', name: 'Fine Linen', desc: 'Woven paper', tier: 'studio', className: 'wp-linen' },
+  { id: 'marble', name: 'Mineral Stone', desc: 'Soft veining', tier: 'studio', className: 'wp-marble' },
+  { id: 'blueprint', name: 'Blueprint', desc: 'Drafting grid', tier: 'studio', className: 'wp-blueprint' },
+  { id: 'terrazzo', name: 'Micro Terrazzo', desc: 'Architectural speck', tier: 'studio', className: 'wp-terrazzo' },
+  { id: 'hex', name: 'Precision Hex', desc: 'Isometric mesh', tier: 'studio', className: 'wp-hex' },
+  { id: 'doodle', name: 'Doodle', desc: 'Sketch pattern', tier: 'classic', className: 'wp-doodle' },
+  { id: 'solid', name: 'Calm Solid', desc: 'Pure matte', tier: 'classic', className: 'wp-solid' },
+  { id: 'grid', name: 'Grid Dots', desc: 'Clean dot matrix', tier: 'classic', className: 'wp-grid' },
+  { id: 'topo', name: 'Topography', desc: 'Contour lines', tier: 'classic', className: 'wp-topo' },
+  { id: 'waves', name: 'Waves', desc: 'Layered lines', tier: 'classic', className: 'wp-waves' },
+  { id: 'emerald', name: 'Muted Sage', desc: 'Organic tint', tier: 'classic', className: 'wp-emerald' },
+  { id: 'sand', name: 'Warm Sand', desc: 'Editorial beige', tier: 'classic', className: 'wp-sand' },
+  { id: 'cyper', name: 'Cyper', desc: 'Cinematic red', tier: 'classic', className: 'wp-cyper' },
 ];
 
 export const LIVE_BACKGROUNDS: Array<{

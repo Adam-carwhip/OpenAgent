@@ -82,6 +82,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { ChatHistoryDrawer } from './components/ChatHistoryDrawer';
 import { CodeEditorPanel } from './components/CodeEditorPanel';
 import { MouseSpotlight } from './components/MouseSpotlight';
+import { StartupSplash } from './components/StartupSplash';
 
 const STORAGE_KEY = 'openagent-workspace-v1';
 const BRIDGE_URL = 'http://127.0.0.1:4747';
@@ -146,6 +147,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [cyperIntroKey, setCyperIntroKey] = useState<number | null>(null);
+  const [showSplash, setShowSplash] = useState<boolean>(() => !initialStandaloneBrowser);
+  const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const [provider, setProvider] = useState<ProviderId>('nvidia');
   const [model, setModel] = useState<ModelId>(() => {
     if (saved.provider === 'nvidia' && saved.model && DEFAULT_MODEL_PROFILES.some((p) => p.model === saved.model)) {
@@ -1848,7 +1851,9 @@ export default function App() {
         onStop={stopSkydive}
       />
 
-      {showPermissions && (
+      {showSplash && <StartupSplash onDone={handleSplashDone} />}
+
+      {!showSplash && showPermissions && (
         <PermissionsModal
           permissions={permissions}
           onChange={setPermissions}

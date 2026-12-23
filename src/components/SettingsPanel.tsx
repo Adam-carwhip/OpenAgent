@@ -1058,59 +1058,81 @@ export function SettingsPanel({
               )}
             </div>
 
-            <div className="space-y-3 pt-2">
-              <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                {t.settings.wallpaper}
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {WALLPAPERS.map((wp) => {
-                  const active = !customWallpaper && wallpaper === wp.id;
-                  const isCyper = wp.id === 'cyper';
-                  return (
-                    <button
-                      key={wp.id}
-                      type="button"
-                      onClick={() => {
-                        onCustomWallpaperChange('');
-                        onWallpaperChange(wp.id);
-                        if (isCyper) onTriggerCyper?.();
-                      }}
-                      className={`group rounded-xl border overflow-hidden text-left transition-colors ${
-                        active && isCyper
-                          ? 'border-red-600 ring-1 ring-red-600'
-                          : active
-                            ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-900 dark:ring-white'
-                            : isCyper
-                              ? 'border-red-900/60 hover:border-red-500'
-                              : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600'
-                      }`}
-                    >
-                      <div className={`h-16 w-full ${wp.className} relative overflow-hidden flex items-center justify-center`}>
-                        {isCyper && (
-                          <div className="relative flex flex-col items-center pointer-events-none">
-                            <span className="text-lg font-black tracking-[0.18em] lowercase bg-gradient-to-b from-red-400 via-red-600 to-red-950 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(220,38,38,0.8)]">
-                              cyper
-                            </span>
-                            <div className="relative -mt-1 flex items-start gap-2.5 h-4">
-                              <span className="cyper-wm-drip h-3 w-1 rounded-full bg-gradient-to-b from-red-500 to-red-900" />
-                              <span className="cyper-wm-drip-slow h-4 w-1.5 rounded-full bg-gradient-to-b from-red-500 to-red-950" />
-                              <span className="cyper-wm-drip-fast h-2.5 w-1 rounded-full bg-gradient-to-b from-red-500 to-red-900" />
+            <div className="space-y-4 pt-2">
+              {(['studio', 'classic'] as const).map((tier) => {
+                const items = WALLPAPERS.filter((wp) => (wp.tier ?? 'classic') === tier);
+                if (items.length === 0) return null;
+                return (
+                  <div key={tier} className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                        {tier === 'studio' ? 'Studio Textures' : t.settings.wallpaper}
+                      </div>
+                      {tier === 'studio' && (
+                        <span className="text-[11px] text-neutral-400 dark:text-neutral-500">
+                          Light &amp; dark tuned
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {items.map((wp) => {
+                        const active = !customWallpaper && wallpaper === wp.id;
+                        const isCyper = wp.id === 'cyper';
+                        return (
+                          <button
+                            key={wp.id}
+                            type="button"
+                            onClick={() => {
+                              onCustomWallpaperChange('');
+                              onWallpaperChange(wp.id);
+                              if (isCyper) onTriggerCyper?.();
+                            }}
+                            className={`anim-card-hover group rounded-xl border overflow-hidden text-left transition-colors ${
+                              active && isCyper
+                                ? 'border-red-600 ring-1 ring-red-600'
+                                : active
+                                  ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-900 dark:ring-white'
+                                  : isCyper
+                                    ? 'border-red-900/60 hover:border-red-500'
+                                    : 'border-neutral-200 dark:border-neutral-800 hover:border-neutral-400 dark:hover:border-neutral-600'
+                            }`}
+                          >
+                            <div className={`h-20 w-full ${wp.className} relative overflow-hidden flex items-center justify-center`}>
+                              {isCyper && (
+                                <div className="relative flex flex-col items-center pointer-events-none">
+                                  <span className="text-lg font-black tracking-[0.18em] lowercase bg-gradient-to-b from-red-400 via-red-600 to-red-950 bg-clip-text text-transparent drop-shadow-[0_2px_8px_rgba(220,38,38,0.8)]">
+                                    cyper
+                                  </span>
+                                  <div className="relative -mt-1 flex items-start gap-2.5 h-4">
+                                    <span className="cyper-wm-drip h-3 w-1 rounded-full bg-gradient-to-b from-red-500 to-red-900" />
+                                    <span className="cyper-wm-drip-slow h-4 w-1.5 rounded-full bg-gradient-to-b from-red-500 to-red-950" />
+                                    <span className="cyper-wm-drip-fast h-2.5 w-1 rounded-full bg-gradient-to-b from-red-500 to-red-900" />
+                                  </div>
+                                </div>
+                              )}
+                              {active && (
+                                <span className={`absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full ${isCyper ? 'bg-red-600 text-white' : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'}`}>
+                                  <Check className="h-3 w-3" />
+                                </span>
+                              )}
                             </div>
-                          </div>
-                        )}
-                        {active && (
-                          <span className={`absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full ${isCyper ? 'bg-red-600 text-white' : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'}`}>
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )}
-                      </div>
-                      <div className={`px-2.5 py-2 text-xs font-medium truncate ${isCyper ? 'bg-neutral-950 text-red-400' : 'text-neutral-800 dark:text-neutral-200 bg-white dark:bg-neutral-950'}`}>
-                        {isCyper ? 'cyper (cinematic)' : wp.name}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                            <div className={`px-2.5 py-2 ${isCyper ? 'bg-neutral-950 text-red-400' : 'text-neutral-800 dark:text-neutral-200 bg-white dark:bg-neutral-950'}`}>
+                              <div className="text-xs font-medium truncate">
+                                {isCyper ? 'cyper (cinematic)' : wp.name}
+                              </div>
+                              {wp.desc && (
+                                <div className={`text-[10.5px] truncate ${isCyper ? 'text-red-400/70' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                                  {wp.desc}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

@@ -142,6 +142,201 @@
     );
 }
 
+/* Studio Pro Textures (Light & Dark tuned, crisp vector/gradient) */
+.wp-carbon {
+  background-color: #eceeef;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 255, 255, 0.65), transparent 72%),
+    linear-gradient(135deg, rgba(15, 23, 42, 0.055) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(15, 23, 42, 0.04) 25%, transparent 25%),
+    linear-gradient(45deg, rgba(15, 23, 42, 0.055) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(15, 23, 42, 0.025) 25%, transparent 25%);
+  background-size: 100% 100%, 10px 10px, 10px 10px, 10px 10px, 10px 10px;
+  background-position: 0 0, 5px 0, 5px 0, 0 0, 0 0;
+}
+.dark .wp-carbon {
+  background-color: #0b0c0e;
+  background-image:
+    radial-gradient(ellipse 80% 55% at 50% 0%, rgba(255, 255, 255, 0.06), transparent 72%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.045) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(0, 0, 0, 0.55) 25%, transparent 25%),
+    linear-gradient(45deg, rgba(255, 255, 255, 0.032) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.45) 25%, transparent 25%);
+  background-size: 100% 100%, 10px 10px, 10px 10px, 10px 10px, 10px 10px;
+  background-position: 0 0, 5px 0, 5px 0, 0 0, 0 0;
+}
+
+.wp-brushed {
+  background-color: #e9ebed;
+  background-image:
+    radial-gradient(ellipse 90% 50% at 20% 0%, rgba(255, 255, 255, 0.72), transparent 68%),
+    radial-gradient(ellipse 70% 50% at 85% 100%, rgba(148, 163, 184, 0.18), transparent 70%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(15, 23, 42, 0.022) 0px,
+      rgba(15, 23, 42, 0.022) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.18) 0px,
+      rgba(255, 255, 255, 0.18) 1px,
+      rgba(15, 23, 42, 0.025) 1px,
+      rgba(15, 23, 42, 0.025) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+}
+.dark .wp-brushed {
+  background-color: #0d0f12;
+  background-image:
+    radial-gradient(ellipse 90% 50% at 22% 0%, rgba(255, 255, 255, 0.085), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 82% 95%, rgba(148, 163, 184, 0.055), transparent 70%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      rgba(0, 0, 0, 0.25) 1px,
+      rgba(0, 0, 0, 0.25) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+}
+
+.wp-noise {
+  background-color: #f3f2ef;
+  background-image:
+    radial-gradient(ellipse 75% 60% at 50% 30%, rgba(255, 255, 255, 0.55), rgba(15, 23, 42, 0.045) 100%),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.065'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 180px 180px;
+}
+.dark .wp-noise {
+  background-color: #0b0b0c;
+  background-image:
+    radial-gradient(ellipse 75% 55% at 50% 18%, rgba(255, 255, 255, 0.055), rgba(0, 0, 0, 0.38) 100%),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.09'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 180px 180px;
+}
+
+.wp-linen {
+  background-color: #f4f1ea;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(255, 255, 255, 0.55), transparent 72%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(68, 56, 42, 0.042) 0px,
+      rgba(68, 56, 42, 0.042) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(68, 56, 42, 0.038) 0px,
+      rgba(68, 56, 42, 0.038) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(68, 56, 42, 0.015) 0px,
+      rgba(68, 56, 42, 0.015) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+}
+.dark .wp-linen {
+  background-color: #100f0d;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(245, 236, 220, 0.045), transparent 72%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(245, 236, 220, 0.034) 0px,
+      rgba(245, 236, 220, 0.034) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(245, 236, 220, 0.028) 0px,
+      rgba(245, 236, 220, 0.028) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+}
+
+.wp-marble {
+  background-color: #f3f3f2;
+  background-image:
+    radial-gradient(ellipse 60% 45% at 20% 25%, rgba(212, 212, 216, 0.35), transparent 72%),
+    radial-gradient(ellipse 55% 40% at 82% 72%, rgba(228, 228, 231, 0.55), transparent 70%),
+    url("data:image/svg+xml,%3Csvg width='360' height='360' viewBox='0 0 360 360' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M-20 80 C60 40, 120 140, 210 95 S330 30, 390 110' stroke='%2327272a' stroke-opacity='0.065' stroke-width='1.8'/%3E%3Cpath d='M-10 210 C80 165, 165 255, 255 185 S320 145, 385 215' stroke='%2352525b' stroke-opacity='0.055' stroke-width='1.2'/%3E%3Cpath d='M30 -10 C95 75, 145 120, 185 210 S275 315, 345 380' stroke='%233f3f46' stroke-opacity='0.045' stroke-width='0.9'/%3E%3Cpath d='M-15 310 C75 265, 160 340, 265 280 S340 260, 390 310' stroke='%2371717a' stroke-opacity='0.04' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 100% 100%, 360px 360px;
+}
+.dark .wp-marble {
+  background-color: #09090b;
+  background-image:
+    radial-gradient(ellipse 65% 48% at 22% 18%, rgba(63, 63, 70, 0.28), transparent 72%),
+    radial-gradient(ellipse 55% 42% at 80% 78%, rgba(39, 39, 42, 0.34), transparent 70%),
+    url("data:image/svg+xml,%3Csvg width='360' height='360' viewBox='0 0 360 360' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M-20 80 C60 40, 120 140, 210 95 S330 30, 390 110' stroke='%23e4e4e7' stroke-opacity='0.075' stroke-width='1.6'/%3E%3Cpath d='M-10 210 C80 165, 165 255, 255 185 S320 145, 385 215' stroke='%23d4d4d8' stroke-opacity='0.055' stroke-width='1.1'/%3E%3Cpath d='M30 -10 C95 75, 145 120, 185 210 S275 315, 345 380' stroke='%23a3e635' stroke-opacity='0.045' stroke-width='0.9'/%3E%3Cpath d='M-15 310 C75 265, 160 340, 265 280 S340 260, 390 310' stroke='%23a1a1aa' stroke-opacity='0.04' stroke-width='0.9'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 100% 100%, 360px 360px;
+}
+
+.wp-blueprint {
+  background-color: #f3f6fb;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(59, 130, 246, 0.08), transparent 72%),
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%231d4ed8'%3E%3Cpath d='M24 0v120M48 0v120M72 0v120M96 0v120M0 24h120M0 48h120M0 72h120M0 96h120' stroke-opacity='0.055' stroke-width='0.8'/%3E%3Cpath d='M0 0v120M0 0h120' stroke-opacity='0.14' stroke-width='1'/%3E%3Cpath d='M-4 0h8M0 -4v8' stroke-opacity='0.24' stroke-width='1.2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 120px 120px;
+}
+.dark .wp-blueprint {
+  background-color: #060b14;
+  background-image:
+    radial-gradient(ellipse 75% 50% at 50% 0%, rgba(56, 189, 248, 0.12), transparent 72%),
+    url("data:image/svg+xml,%3Csvg width='120' height='120' viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%237dd3fc'%3E%3Cpath d='M24 0v120M48 0v120M72 0v120M96 0v120M0 24h120M0 48h120M0 72h120M0 96h120' stroke-opacity='0.055' stroke-width='0.8'/%3E%3Cpath d='M0 0v120M0 0h120' stroke-opacity='0.14' stroke-width='1'/%3E%3Cpath d='M-4 0h8M0 -4v8' stroke-opacity='0.28' stroke-width='1.2'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 120px 120px;
+}
+
+.wp-terrazzo {
+  background-color: #f4f2ee;
+  background-image: url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill-opacity='0.14'%3E%3Cpolygon points='18,22 29,18 33,28 21,31' fill='%2327272a'/%3E%3Cpolygon points='78,34 88,28 94,40 82,42' fill='%2371717a'/%3E%3Cpolygon points='142,20 154,24 148,36 138,30' fill='%230f766e'/%3E%3Cpolygon points='38,88 52,82 48,96 34,94' fill='%2378716c'/%3E%3Cpolygon points='112,76 122,72 126,84 114,88' fill='%2318181b'/%3E%3Cpolygon points='156,112 168,108 164,122 152,118' fill='%2392400e'/%3E%3Cpolygon points='24,148 36,142 38,156 26,158' fill='%2352525b'/%3E%3Cpolygon points='92,138 104,132 108,146 94,148' fill='%2327272a'/%3E%3Ccircle cx='66' cy='62' r='2.2' fill='%2318181b'/%3E%3Ccircle cx='138' cy='62' r='1.8' fill='%2352525b'/%3E%3Ccircle cx='68' cy='124' r='2' fill='%230f766e'/%3E%3Ccircle cx='136' cy='154' r='2.2' fill='%2378716c'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+.dark .wp-terrazzo {
+  background-color: #0d0d0e;
+  background-image: url("data:image/svg+xml,%3Csvg width='180' height='180' viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill-opacity='0.18'%3E%3Cpolygon points='18,22 29,18 33,28 21,31' fill='%23e4e4e7'/%3E%3Cpolygon points='78,34 88,28 94,40 82,42' fill='%2371717a'/%3E%3Cpolygon points='142,20 154,24 148,36 138,30' fill='%23a3e635'/%3E%3Cpolygon points='38,88 52,82 48,96 34,94' fill='%23a1a1aa'/%3E%3Cpolygon points='112,76 122,72 126,84 114,88' fill='%23f4f4f5'/%3E%3Cpolygon points='156,112 168,108 164,122 152,118' fill='%2352525b'/%3E%3Cpolygon points='24,148 36,142 38,156 26,158' fill='%2371717a'/%3E%3Cpolygon points='92,138 104,132 108,146 94,148' fill='%23d4d4d8'/%3E%3Ccircle cx='66' cy='62' r='2.2' fill='%23a3e635'/%3E%3Ccircle cx='138' cy='62' r='1.8' fill='%23e4e4e7'/%3E%3Ccircle cx='68' cy='124' r='2' fill='%2371717a'/%3E%3Ccircle cx='136' cy='154' r='2.2' fill='%23a1a1aa'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.wp-hex {
+  background-color: #f3f4f6;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(255, 255, 255, 0.7), transparent 72%),
+    url("data:image/svg+xml,%3Csvg width='56' height='98' viewBox='0 0 56 98' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%2318181b' stroke-opacity='0.075' stroke-width='0.9'%3E%3Cpath d='M28 66L0 50V18L28 2l28 16v32L28 66zm0 0v32M0 82l28-16 28 16M28 2v32M0 18l28 16 28-16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 56px 98px;
+}
+.dark .wp-hex {
+  background-color: #090a0c;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(163, 230, 53, 0.055), transparent 72%),
+    url("data:image/svg+xml,%3Csvg width='56' height='98' viewBox='0 0 56 98' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23e4e4e7' stroke-opacity='0.065' stroke-width='0.9'%3E%3Cpath d='M28 66L0 50V18L28 2l28 16v32L28 66zm0 0v32M0 82l28-16 28 16M28 2v32M0 18l28 16 28-16'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%, 56px 98px;
+}
+
 /* Cinematic Cyper Dripping Intro Overlay */
 @keyframes cyperStageFade {
   0% {
@@ -751,4 +946,66 @@ select {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(115, 115, 115, 0.48);
+}
+
+/* Startup path-tracing animations (smooth, GPU-friendly, zero shake) */
+@keyframes startupTrace {
+  0% {
+    stroke-dashoffset: 900;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes startupOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.startup-trace-a {
+  stroke-dasharray: 180 720;
+  animation: startupTrace 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.startup-trace-b {
+  stroke-dasharray: 160 740;
+  animation: startupTrace 2.3s cubic-bezier(0.22, 1, 0.36, 1) 0.25s infinite;
+}
+
+.startup-trace-c {
+  stroke-dasharray: 180 720;
+  animation: startupTrace 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.12s infinite;
+}
+
+.startup-trace-d {
+  stroke-dasharray: 160 740;
+  animation: startupTrace 2.4s cubic-bezier(0.22, 1, 0.36, 1) 0.4s infinite;
+}
+
+.startup-trace-v {
+  stroke-dasharray: 120 480;
+  animation: startupTrace 1.9s cubic-bezier(0.22, 1, 0.36, 1) 0.08s infinite;
+}
+
+.startup-trace-v2 {
+  stroke-dasharray: 120 480;
+  animation: startupTrace 2.0s cubic-bezier(0.22, 1, 0.36, 1) 0.32s infinite;
+}
+
+.startup-orbit {
+  transform-origin: 600px 360px;
+  animation: startupOrbit 5.5s linear infinite;
 }

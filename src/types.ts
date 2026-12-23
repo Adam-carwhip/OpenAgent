@@ -2,7 +2,23 @@ export type Lang = 'en';
 export type ThemeMode = 'light' | 'dark';
 export type FontId = 'outfit' | 'inter' | 'space' | 'cairo' | 'mono' | 'serif';
 export type WallpaperDim = 'soft' | 'medium' | 'strong';
-export type WallpaperId = 'solid' | 'doodle' | 'grid' | 'topo' | 'waves' | 'emerald' | 'sand' | 'cyper';
+export type WallpaperId =
+  | 'solid'
+  | 'doodle'
+  | 'grid'
+  | 'topo'
+  | 'waves'
+  | 'emerald'
+  | 'sand'
+  | 'cyper'
+  | 'carbon'
+  | 'linen'
+  | 'marble'
+  | 'terrazzo'
+  | 'blueprint'
+  | 'brushed'
+  | 'noise'
+  | 'hex';
 export type LiveBackgroundId = 'off' | 'aurora' | 'particles' | 'grid' | 'matrix' | 'waves';
 export type ViewId = 'chat' | 'browser' | 'editor' | 'skills' | 'media' | 'hack' | 'terminal' | 'settings';
 export type ProviderId = 'nvidia';

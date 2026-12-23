@@ -1068,6 +1068,16 @@ async function createWindow() {
   await waitForServer(url);
   buildAppMenu();
 
+  const iconCandidates =
+    process.platform === 'win32'
+      ? [path.join(__dirname, 'icon.ico'), path.join(__dirname, '..', 'build', 'icon.ico'), path.join(__dirname, 'icon.png')]
+      : [path.join(__dirname, 'icon.png'), path.join(__dirname, '..', 'build', 'icon.png')];
+  const windowIcon = iconCandidates.find((p) => fs.existsSync(p));
+
+  if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') {
+    app.setAppUserModelId('com.openagent.desktop');
+  }
+
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -1075,6 +1085,7 @@ async function createWindow() {
     minHeight: 640,
     show: false,
     title: 'OpenAgent',
+    icon: windowIcon,
     autoHideMenuBar: false,
     backgroundColor: '#0b0b0c',
     webPreferences: {
