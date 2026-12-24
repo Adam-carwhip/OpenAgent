@@ -36,6 +36,7 @@ import { ChatMessage, LiveBackgroundId, OsAction, ProviderId, ThemeMode, ViewId,
 import { getCopy } from '../lib/i18n';
 import { PROVIDER_BRANDS } from '../lib/providerTheme';
 import { ProviderLogo } from './ProviderLogo';
+import { ErrorBanner } from './ErrorBanner';
 
 function getSafeHttpUrl(raw: string): string | null {
   try {
@@ -323,7 +324,7 @@ export function ChatHub({
             >
               <History className="h-3.5 w-3.5" />
               <span>History</span>
-              {cloudSignedIn && historyCount > 0 && (
+              {historyCount > 0 && (
                 <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
                   {historyCount}
                 </span>
@@ -402,7 +403,22 @@ export function ChatHub({
                       </div>
                     )}
 
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
+                    {!isUser && msg.isError ? (
+                      <ErrorBanner
+                        error={msg.text}
+                        onRetry={(() => {
+                          const msgIndex = messages.findIndex((m) => m.id === msg.id);
+                          const prevUser =
+                            msgIndex > 0
+                              ? [...messages.slice(0, msgIndex)].reverse().find((m) => m.role === 'user')
+                              : undefined;
+                          return prevUser && !isBusy ? () => submit(prevUser.text) : undefined;
+                        })()}
+                        onOpenProviders={() => onNavigate('providers')}
+                      />
+                    ) : (
+                      <div className="whitespace-pre-wrap">{msg.text}</div>
+                    )}
 
                     {msg.steps && msg.steps.length > 0 && (
                       <div className="mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-2">

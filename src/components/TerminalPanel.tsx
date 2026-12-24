@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ModelId, ProviderId, ViewId } from '../types';
 import { downloadTextFile } from '../lib/bridgeScript';
+import { ErrorBanner } from './ErrorBanner';
 
 interface TerminalPanelProps {
   provider: ProviderId;
@@ -497,7 +498,14 @@ export function TerminalPanel({
                   Generate Pro Video
                 </button>
               </div>
-              {videoError && <div className="text-xs text-red-600 dark:text-red-400">{videoError}</div>}
+              {videoError && (
+                <ErrorBanner
+                  error={videoError}
+                  compact
+                  onRetry={() => void generateProVideo()}
+                  onOpenProviders={() => onNavigate('providers')}
+                />
+              )}
             </section>
 
             {videoResult && (

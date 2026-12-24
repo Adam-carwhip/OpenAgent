@@ -54,12 +54,19 @@ function getFreePort(preferred = 3000) {
   });
 }
 
-const DEFAULT_ENV_TEMPLATE = `# OpenAgent local NVIDIA NIM configuration (stored only on this PC)
+const DEFAULT_ENV_TEMPLATE = `# OpenAgent local AI provider keys (stored only on this PC)
 NVIDIA_API_KEY=""
+GEMINI_API_KEY=""
+GROQ_API_KEY=""
+OPENROUTER_API_KEY=""
 `;
 
 function getStandardEnvPath() {
   return path.join(app.getPath('appData'), 'OpenAgent', '.env');
+}
+
+function getLocalDbPath() {
+  return path.join(app.getPath('appData'), 'OpenAgent', 'data', 'openagent-db.json');
 }
 
 function resolveEnvFile() {
@@ -81,17 +88,23 @@ function resolveEnvFile() {
   }
 }
 
-function hasNvidiaKeyInEnvFile(envFile) {
-  if (process.env.NVIDIA_API_KEY && process.env.NVIDIA_API_KEY.trim() && !process.env.NVIDIA_API_KEY.trim().startsWith('MY_')) {
-    return true;
+const PROVIDER_ENV_VARS = ['NVIDIA_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY'];
+
+function hasAnyProviderKeyInEnvFile(envFile) {
+  for (const name of PROVIDER_ENV_VARS) {
+    const val = (process.env[name] || '').trim();
+    if (val && !val.startsWith('MY_')) return true;
   }
   if (!envFile || !fs.existsSync(envFile)) return false;
   try {
     const content = fs.readFileSync(envFile, 'utf8');
-    const match = content.match(/^NVIDIA_API_KEY=(.*)$/m);
-    if (!match) return false;
-    const val = match[1].trim().replace(/^["']|["']$/g, '').trim();
-    return Boolean(val && !val.startsWith('MY_'));
+    for (const name of PROVIDER_ENV_VARS) {
+      const match = content.match(new RegExp(`^${name}=(.*)$`, 'm'));
+      if (!match) continue;
+      const val = match[1].trim().replace(/^["']|["']$/g, '').trim();
+      if (val && !val.startsWith('MY_')) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -143,12 +156,12 @@ function launchSetupWizard() {
 }
 
 async function promptForMissingKeyIfNeeded() {
-  if (hasNvidiaKeyInEnvFile(activeEnvFile)) return;
+  if (hasAnyProviderKeyInEnvFile(activeEnvFile)) return;
   const result = await dialog.showMessageBox(mainWindow || undefined, {
     type: 'info',
-    title: 'NVIDIA NIM Setup',
-    message: 'NVIDIA_API_KEY is not set yet.',
-    detail: `You only need to configure it once on this PC.\n\nFile:\n${activeEnvFile || getStandardEnvPath()}\n\nAfter saving your key, use "API Key > Reload .env" (or click Reload .env in Settings).`,
+    title: 'OpenAgent AI Setup',
+    message: 'No AI provider API key is configured yet.',
+    detail: `Add at least one key (NVIDIA, Gemini, Groq, or OpenRouter) in your local .env file:\n${activeEnvFile || getStandardEnvPath()}\n\nAfter saving, click "AI Providers > Reload .env".`,
     buttons: ['Open Setup Wizard', 'Open .env File', 'Later'],
     defaultId: 0,
     cancelId: 2,
@@ -164,10 +177,10 @@ async function promptForMissingKeyIfNeeded() {
 function buildAppMenu() {
   const menu = Menu.buildFromTemplate([
     {
-      label: 'API Key',
+      label: 'AI Providers',
       submenu: [
         {
-          label: 'Run NVIDIA Setup Wizard',
+          label: 'Run API Key Setup Wizard',
           click: () => launchSetupWizard(),
         },
         {
@@ -175,6 +188,14 @@ function buildAppMenu() {
           click: () => {
             const target = activeEnvFile || resolveEnvFile();
             if (target) shell.openPath(target);
+          },
+        },
+        {
+          label: 'Open Local DB Folder',
+          click: () => {
+            const dbPath = getLocalDbPath();
+            try { fs.mkdirSync(path.dirname(dbPath), { recursive: true }); } catch { /* ignore */ }
+            shell.openPath(path.dirname(dbPath));
           },
         },
         {
@@ -189,12 +210,15 @@ function buildAppMenu() {
           label: 'Reload .env',
           click: async () => {
             const data = await reloadServerEnv();
+            const readyList = Array.isArray(data?.providers)
+              ? data.providers.filter((p) => p.configured).map((p) => p.name).join(', ')
+              : '';
             dialog.showMessageBox(mainWindow || undefined, {
               type: data?.configured ? 'info' : 'warning',
               title: 'OpenAgent',
               message: data?.configured
-                ? 'NVIDIA_API_KEY loaded successfully.'
-                : 'NVIDIA_API_KEY is still empty or invalid.',
+                ? `Loaded providers: ${readyList || 'Ready'}`
+                : 'No provider API keys found in .env yet.',
               buttons: ['OK'],
             });
             mainWindow?.webContents.reload();
@@ -296,6 +320,7 @@ async function startInProcessServer(port) {
   process.env.HOST = '127.0.0.1';
   process.env.PORT = String(port);
   process.env.STATIC_DIR = distDir;
+  process.env.OPENAGENT_DB_PATH = getLocalDbPath();
   if (envFile) {
     process.env.DOTENV_CONFIG_PATH = envFile;
   }
@@ -343,8 +368,10 @@ function readBridgeJson(req) {
 
 const BRIDGE_CAPABILITIES = [
   'open_app',
+  'open_in_app',
   'open_url',
   'open_path',
+  'list_windows',
   'run_command',
   'read_file',
   'write_file',
@@ -356,6 +383,10 @@ const BRIDGE_CAPABILITIES = [
   'click',
   'scroll',
   'drag_mouse',
+  'draw_path',
+  'focus_window',
+  'wait',
+  'screen_info',
   'clipboard_read',
   'clipboard_write',
   'screenshot',
@@ -526,7 +557,379 @@ async function captureDesktopScreenshot(workspaceDir) {
   }
 }
 
-function openDesktopApp(appName, workspaceDir) {
+const EXTERNAL_APP_SPECS = [
+  {
+    id: 'capcut',
+    name: 'CapCut',
+    category: 'video',
+    aliases: ['capcut', 'cap cut'],
+    windowTitle: 'CapCut',
+    winPaths: ['%LOCALAPPDATA%\\CapCut\\Apps\\CapCut.exe', '%LOCALAPPDATA%\\CapCut\\CapCut.exe', '%ProgramFiles%\\CapCut\\CapCut.exe'],
+    winFallback: 'CapCut',
+    macName: 'CapCut',
+    linuxBins: ['capcut'],
+  },
+  {
+    id: 'premiere',
+    name: 'Premiere Pro',
+    category: 'video',
+    aliases: ['premiere', 'premiere pro', 'adobe premiere', 'adobe premiere pro'],
+    windowTitle: 'Premiere Pro',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Adobe', prefix: 'Adobe Premiere Pro', rel: 'Adobe Premiere Pro.exe' }],
+    winFallback: 'Adobe Premiere Pro',
+    macName: 'Adobe Premiere Pro',
+    linuxBins: [],
+  },
+  {
+    id: 'davinci',
+    name: 'DaVinci Resolve',
+    category: 'video',
+    aliases: ['davinci', 'resolve', 'davinci resolve'],
+    windowTitle: 'DaVinci Resolve',
+    winPaths: ['%ProgramFiles%\\Blackmagic Design\\DaVinci Resolve\\Resolve.exe'],
+    winFallback: 'Resolve',
+    macName: 'DaVinci Resolve',
+    linuxBins: ['/opt/resolve/bin/resolve'],
+  },
+  {
+    id: 'aftereffects',
+    name: 'After Effects',
+    category: 'video',
+    aliases: ['after effects', 'aftereffects', 'ae', 'adobe after effects'],
+    windowTitle: 'After Effects',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Adobe', prefix: 'Adobe After Effects', rel: 'Support Files\\AfterFX.exe' }],
+    winFallback: 'AfterFX',
+    macName: 'Adobe After Effects',
+    linuxBins: [],
+  },
+  {
+    id: 'shotcut',
+    name: 'Shotcut',
+    category: 'video',
+    aliases: ['shotcut'],
+    windowTitle: 'Shotcut',
+    winPaths: ['%ProgramFiles%\\Shotcut\\shotcut.exe'],
+    winFallback: 'shotcut',
+    macName: 'Shotcut',
+    linuxBins: ['shotcut'],
+  },
+  {
+    id: 'obs',
+    name: 'OBS Studio',
+    category: 'video',
+    aliases: ['obs', 'obs studio'],
+    windowTitle: 'OBS',
+    winPaths: ['%ProgramFiles%\\obs-studio\\bin\\64bit\\obs64.exe'],
+    winFallback: 'obs64',
+    macName: 'OBS',
+    linuxBins: ['obs'],
+  },
+  {
+    id: 'mspaint',
+    name: 'MS Paint',
+    category: 'draw',
+    aliases: ['paint', 'ms paint', 'mspaint', 'mspaint.exe'],
+    windowTitle: 'Paint',
+    winPaths: ['C:\\Windows\\System32\\mspaint.exe', '%LOCALAPPDATA%\\Microsoft\\WindowsApps\\mspaint.exe'],
+    winFallback: 'mspaint.exe',
+    macName: 'Preview',
+    linuxBins: ['pinta', 'kolourpaint'],
+  },
+  {
+    id: 'photoshop',
+    name: 'Photoshop',
+    category: 'draw',
+    aliases: ['photoshop', 'ps', 'adobe photoshop'],
+    windowTitle: 'Photoshop',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Adobe', prefix: 'Adobe Photoshop', rel: 'Photoshop.exe' }],
+    winFallback: 'Photoshop',
+    macName: 'Adobe Photoshop',
+    linuxBins: [],
+  },
+  {
+    id: 'krita',
+    name: 'Krita',
+    category: 'draw',
+    aliases: ['krita'],
+    windowTitle: 'Krita',
+    winPaths: ['%ProgramFiles%\\Krita (x64)\\bin\\krita.exe', '%ProgramFiles%\\Krita\\bin\\krita.exe'],
+    winFallback: 'krita',
+    macName: 'Krita',
+    linuxBins: ['krita'],
+  },
+  {
+    id: 'illustrator',
+    name: 'Illustrator',
+    category: 'draw',
+    aliases: ['illustrator', 'ai', 'adobe illustrator'],
+    windowTitle: 'Illustrator',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Adobe', prefix: 'Adobe Illustrator', rel: 'Support Files\\Contents\\Windows\\Illustrator.exe' }],
+    winFallback: 'Illustrator',
+    macName: 'Adobe Illustrator',
+    linuxBins: [],
+  },
+  {
+    id: 'gimp',
+    name: 'GIMP',
+    category: 'draw',
+    aliases: ['gimp'],
+    windowTitle: 'GIMP',
+    winGlobDirs: [{ base: '%ProgramFiles%', prefix: 'GIMP', rel: 'bin\\gimp-2.10.exe' }],
+    winPaths: ['%LOCALAPPDATA%\\Programs\\GIMP 2\\bin\\gimp-2.10.exe'],
+    winFallback: 'gimp',
+    macName: 'GIMP',
+    linuxBins: ['gimp'],
+  },
+  {
+    id: 'figma',
+    name: 'Figma',
+    category: 'draw',
+    aliases: ['figma'],
+    windowTitle: 'Figma',
+    winPaths: ['%LOCALAPPDATA%\\Figma\\Figma.exe'],
+    winFallback: 'Figma',
+    macName: 'Figma',
+    linuxBins: ['figma-linux'],
+  },
+  {
+    id: 'autocad',
+    name: 'AutoCAD',
+    category: 'cad',
+    aliases: ['autocad', 'acad', 'auto cad'],
+    windowTitle: 'AutoCAD',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Autodesk', prefix: 'AutoCAD', rel: 'acad.exe' }],
+    winFallback: 'acad',
+    macName: 'AutoCAD',
+    linuxBins: [],
+  },
+  {
+    id: 'freecad',
+    name: 'FreeCAD',
+    category: 'cad',
+    aliases: ['freecad', 'free cad'],
+    windowTitle: 'FreeCAD',
+    winGlobDirs: [{ base: '%ProgramFiles%', prefix: 'FreeCAD', rel: 'bin\\FreeCAD.exe' }],
+    winPaths: ['%LOCALAPPDATA%\\Programs\\FreeCAD 0.21\\bin\\FreeCAD.exe', '%LOCALAPPDATA%\\Programs\\FreeCAD 1.0\\bin\\FreeCAD.exe'],
+    winFallback: 'FreeCAD',
+    macName: 'FreeCAD',
+    linuxBins: ['freecad', 'FreeCAD'],
+  },
+  {
+    id: 'blender',
+    name: 'Blender',
+    category: 'cad',
+    aliases: ['blender', 'blender 3d'],
+    windowTitle: 'Blender',
+    winGlobDirs: [{ base: '%ProgramFiles%\\Blender Foundation', prefix: 'Blender', rel: 'blender.exe' }],
+    winFallback: 'blender',
+    macName: 'Blender',
+    linuxBins: ['blender'],
+  },
+  {
+    id: 'librecad',
+    name: 'LibreCAD',
+    category: 'cad',
+    aliases: ['librecad', 'libre cad'],
+    windowTitle: 'LibreCAD',
+    winPaths: ['%ProgramFiles(x86)%\\LibreCAD\\LibreCAD.exe', '%ProgramFiles%\\LibreCAD\\LibreCAD.exe'],
+    winFallback: 'LibreCAD',
+    macName: 'LibreCAD',
+    linuxBins: ['librecad'],
+  },
+  {
+    id: 'fusion360',
+    name: 'Fusion 360',
+    category: 'cad',
+    aliases: ['fusion', 'fusion 360', 'fusion360'],
+    windowTitle: 'Fusion',
+    winPaths: ['%LOCALAPPDATA%\\Autodesk\\webdeploy\\production\\FusionLauncher.exe'],
+    winFallback: 'FusionLauncher',
+    macName: 'Autodesk Fusion',
+    linuxBins: [],
+  },
+  {
+    id: 'solidworks',
+    name: 'SolidWorks',
+    category: 'cad',
+    aliases: ['solidworks', 'solid works'],
+    windowTitle: 'SOLIDWORKS',
+    winGlobDirs: [{ base: '%ProgramFiles%\\SOLIDWORKS Corp', prefix: 'SOLIDWORKS', rel: 'SLDWORKS.exe' }],
+    winFallback: 'SLDWORKS',
+    macName: '',
+    linuxBins: [],
+  },
+  {
+    id: 'vscode',
+    name: 'VS Code',
+    category: 'general',
+    aliases: ['vs code', 'vscode', 'code'],
+    windowTitle: 'Visual Studio Code',
+    winPaths: ['%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe', '%ProgramFiles%\\Microsoft VS Code\\Code.exe'],
+    winFallback: 'code',
+    macName: 'Visual Studio Code',
+    linuxBins: ['code'],
+  },
+  {
+    id: 'chrome',
+    name: 'Chrome',
+    category: 'general',
+    aliases: ['chrome', 'google chrome'],
+    windowTitle: 'Chrome',
+    winPaths: ['%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe', '%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe'],
+    winFallback: 'chrome',
+    macName: 'Google Chrome',
+    linuxBins: ['google-chrome', 'chromium'],
+  },
+  {
+    id: 'notepad',
+    name: 'Notepad',
+    category: 'general',
+    aliases: ['notepad', 'notepad.exe'],
+    windowTitle: 'Notepad',
+    winPaths: ['C:\\Windows\\System32\\notepad.exe'],
+    winFallback: 'notepad.exe',
+    macName: 'TextEdit',
+    linuxBins: ['gedit', 'kate'],
+  },
+];
+
+function expandWinEnv(raw) {
+  const homeDir = app.getPath('home') || os.homedir();
+  return String(raw || '')
+    .replace(/%USERPROFILE%/gi, homeDir)
+    .replace(/%LOCALAPPDATA%/gi, process.env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local'))
+    .replace(/%APPDATA%/gi, app.getPath('appData'))
+    .replace(/%ProgramFiles\(x86\)%/gi, process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)')
+    .replace(/%ProgramFiles%/gi, process.env.ProgramFiles || 'C:\\Program Files');
+}
+
+function resolveExternalAppPath(spec) {
+  if (!spec) return '';
+  if (process.platform === 'win32') {
+    if (Array.isArray(spec.winPaths)) {
+      for (const candidate of spec.winPaths) {
+        const expanded = expandWinEnv(candidate);
+        if (expanded && fs.existsSync(expanded)) return expanded;
+      }
+    }
+    if (Array.isArray(spec.winGlobDirs)) {
+      for (const rule of spec.winGlobDirs) {
+        try {
+          const base = expandWinEnv(rule.base);
+          if (!fs.existsSync(base)) continue;
+          const entries = fs
+            .readdirSync(base, { withFileTypes: true })
+            .filter((d) => d.isDirectory() && d.name.toLowerCase().startsWith(rule.prefix.toLowerCase()))
+            .sort((a, b) => b.name.localeCompare(a.name));
+          for (const ent of entries) {
+            const full = path.join(base, ent.name, rule.rel);
+            if (fs.existsSync(full)) return full;
+          }
+        } catch {
+          // ignore unreadable dir
+        }
+      }
+    }
+    // Check CapCut versioned subfolder (%LOCALAPPDATA%\CapCut\Apps\<ver>\CapCut.exe)
+    if (spec.id === 'capcut') {
+      try {
+        const base = expandWinEnv('%LOCALAPPDATA%\\CapCut\\Apps');
+        if (fs.existsSync(base)) {
+          const vers = fs
+            .readdirSync(base, { withFileTypes: true })
+            .filter((d) => d.isDirectory())
+            .sort((a, b) => b.name.localeCompare(a.name));
+          for (const v of vers) {
+            const exe = path.join(base, v.name, 'CapCut.exe');
+            if (fs.existsSync(exe)) return exe;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return '';
+  }
+
+  if (process.platform === 'darwin' && spec.macName) {
+    const macApp = `/Applications/${spec.macName}.app`;
+    return fs.existsSync(macApp) ? macApp : '';
+  }
+
+  if (Array.isArray(spec.linuxBins)) {
+    const pathDirs = (process.env.PATH || '').split(':').filter(Boolean);
+    for (const bin of spec.linuxBins) {
+      if (bin.startsWith('/')) {
+        if (fs.existsSync(bin)) return bin;
+      } else {
+        for (const dir of pathDirs) {
+          const candidate = path.join(dir, bin);
+          if (fs.existsSync(candidate)) return candidate;
+        }
+      }
+    }
+  }
+  return '';
+}
+
+function findAppSpec(rawName) {
+  const lower = String(rawName || '').trim().toLowerCase();
+  if (!lower) return null;
+  return (
+    EXTERNAL_APP_SPECS.find(
+      (s) => s.id === lower || s.name.toLowerCase() === lower || s.aliases.includes(lower)
+    ) ||
+    EXTERNAL_APP_SPECS.find(
+      (s) => lower.includes(s.id) || s.aliases.some((a) => lower.includes(a))
+    ) ||
+    null
+  );
+}
+
+function discoverExternalApps() {
+  return EXTERNAL_APP_SPECS.map((spec) => {
+    const resolvedPath = resolveExternalAppPath(spec);
+    return {
+      id: spec.id,
+      name: spec.name,
+      category: spec.category,
+      windowTitle: spec.windowTitle,
+      installed: Boolean(resolvedPath),
+      path: resolvedPath || undefined,
+    };
+  });
+}
+
+function listOpenWindows() {
+  return new Promise((resolve) => {
+    if (process.platform === 'win32') {
+      const ps = `Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object -ExpandProperty MainWindowTitle | Sort-Object -Unique`;
+      execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 6000 }, (err, stdout) => {
+        if (err) return resolve({ ok: false, windows: [], error: err.message });
+        const windows = String(stdout || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, 60);
+        resolve({ ok: true, windows });
+      });
+    } else if (process.platform === 'linux') {
+      execFile('wmctrl', ['-l'], { timeout: 4000 }, (err, stdout) => {
+        if (err) return resolve({ ok: true, windows: [] });
+        const windows = String(stdout || '')
+          .split(/\r?\n/)
+          .map((line) => line.split(/\s+/).slice(3).join(' ').trim())
+          .filter(Boolean)
+          .slice(0, 60);
+        resolve({ ok: true, windows });
+      });
+    } else {
+      resolve({ ok: true, windows: [] });
+    }
+  });
+}
+
+function openDesktopApp(appName, workspaceDir, fileToOpen) {
   return new Promise((resolve) => {
     const clean = String(appName || '').trim().replace(/["&|;<>^`\r\n]/g, '');
     if (!clean) return resolve({ ok: false, error: 'Missing app name' });
@@ -549,7 +952,7 @@ function openDesktopApp(appName, workspaceDir) {
       videos: path.join(homeDir, 'Videos'),
       home: homeDir,
     };
-    if (folderAliases[lower]) {
+    if (folderAliases[lower] && !fileToOpen) {
       shell.openPath(folderAliases[lower]).then((errText) => {
         resolve(errText ? { ok: false, error: errText } : { ok: true, output: `Opened ${folderAliases[lower]}` });
       });
@@ -578,6 +981,43 @@ function openDesktopApp(appName, workspaceDir) {
       }
     }
 
+    const spec = findAppSpec(clean);
+    const resolvedExe = spec ? resolveExternalAppPath(spec) : '';
+    const resolvedFile = fileToOpen ? resolvePcPath(fileToOpen, workspaceDir) : '';
+
+    if (resolvedExe && (isWin || process.platform === 'linux')) {
+      try {
+        const args = resolvedFile ? [resolvedFile] : spec?.id === 'vscode' ? [workspaceDir] : [];
+        const child = spawn(resolvedExe, args, {
+          cwd: workspaceDir,
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        resolve({
+          ok: true,
+          output: resolvedFile
+            ? `Launched ${spec.name} with ${path.basename(resolvedFile)}`
+            : `Launched ${spec.name} (${resolvedExe})`,
+        });
+        return;
+      } catch (err) {
+        // Fall through to shell launch
+      }
+    }
+
+    // If a file was requested and the specific exe wasn't found, open with OS default app
+    if (resolvedFile && fs.existsSync(resolvedFile)) {
+      shell.openPath(resolvedFile).then((errText) => {
+        resolve(
+          errText
+            ? { ok: false, error: errText }
+            : { ok: true, output: `Opened ${path.basename(resolvedFile)} with default PC app` }
+        );
+      });
+      return;
+    }
+
     const winAliases = {
       calc: 'calc.exe',
       calculator: 'calc.exe',
@@ -595,17 +1035,18 @@ function openDesktopApp(appName, workspaceDir) {
     if (lower.includes('vs code') || lower === 'vscode' || lower === 'code') {
       cmd = `code "${workspaceDir}"`;
     } else if (isWin) {
-      const targetApp = winAliases[lower] || clean;
-      cmd = `start "" "${targetApp}"`;
+      const targetApp = spec?.winFallback || winAliases[lower] || clean;
+      cmd = resolvedFile ? `start "" "${targetApp}" "${resolvedFile}"` : `start "" "${targetApp}"`;
     } else if (isMac) {
-      cmd = `open -a "${clean}"`;
+      const macTarget = spec?.macName || clean;
+      cmd = resolvedFile ? `open -a "${macTarget}" "${resolvedFile}"` : `open -a "${macTarget}"`;
     } else {
-      cmd = `xdg-open "${clean}" || ${clean.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      cmd = resolvedFile ? `xdg-open "${resolvedFile}"` : `xdg-open "${clean}" || ${clean.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     }
 
     exec(cmd, { timeout: 8000 }, (err, stdout, stderr) => {
       if (err) return resolve({ ok: false, error: stderr || err.message });
-      resolve({ ok: true, output: stdout || `Launched ${clean}` });
+      resolve({ ok: true, output: stdout || `Launched ${spec?.name || clean}` });
     });
   });
 }
@@ -751,6 +1192,128 @@ for ($i = 1; $i -le 12; $i++) {
   });
 }
 
+function parseBridgePoints(spec) {
+  if (Array.isArray(spec)) {
+    return spec
+      .slice(0, 400)
+      .map((p) => {
+        if (Array.isArray(p) && p.length >= 2) return [Math.max(0, Math.round(Number(p[0]) || 0)), Math.max(0, Math.round(Number(p[1]) || 0))];
+        if (p && typeof p === 'object') return [Math.max(0, Math.round(Number(p.x) || 0)), Math.max(0, Math.round(Number(p.y) || 0))];
+        return null;
+      })
+      .filter(Boolean);
+  }
+  const raw = String(spec || '').trim();
+  if (!raw) return [];
+  if (raw.startsWith('[')) {
+    try {
+      return parseBridgePoints(JSON.parse(raw));
+    } catch {
+      return [];
+    }
+  }
+  return raw
+    .split(/[;|]/)
+    .slice(0, 400)
+    .map((pair) => {
+      const m = pair.trim().match(/^(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)$/);
+      if (!m) return null;
+      return [Math.max(0, Math.min(10000, Math.round(Number(m[1])))), Math.max(0, Math.min(10000, Math.round(Number(m[2]))))];
+    })
+    .filter(Boolean);
+}
+
+function drawBridgePath(spec) {
+  return new Promise((resolve) => {
+    const pts = parseBridgePoints(spec);
+    if (pts.length < 2) {
+      return resolve({ ok: false, error: 'Provide at least 2 points ("x1,y1;x2,y2;...") for draw_path.' });
+    }
+    if (process.platform === 'win32') {
+      const encoded = pts.map(([x, y]) => `${x},${y}`).join(';');
+      const ps = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Name M -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(int f,int dx,int dy,int d,int e);'
+$raw = '${encoded}'.Split(';')
+$first = $raw[0].Split(',')
+[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point([int]$first[0],[int]$first[1])
+Start-Sleep -Milliseconds 35
+[W.M]::mouse_event(0x0002,0,0,0,0)
+Start-Sleep -Milliseconds 20
+for ($i = 1; $i -lt $raw.Length; $i++) {
+  $p = $raw[$i].Split(',')
+  [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point([int]$p[0],[int]$p[1])
+  Start-Sleep -Milliseconds 8
+}
+Start-Sleep -Milliseconds 20
+[W.M]::mouse_event(0x0004,0,0,0,0)
+`.trim();
+      execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 25000 }, (err) =>
+        resolve({ ok: !err, output: `Drew smooth stroke (${pts.length} pts)`, error: err?.message })
+      );
+    } else if (process.platform === 'linux') {
+      const args = ['mousemove', String(pts[0][0]), String(pts[0][1]), 'mousedown', '1'];
+      for (let i = 1; i < pts.length; i++) {
+        args.push('mousemove', String(pts[i][0]), String(pts[i][1]));
+      }
+      args.push('mouseup', '1');
+      execFile('xdotool', args, { timeout: 25000 }, (err) =>
+        resolve({ ok: !err, output: `Drew smooth stroke (${pts.length} pts)`, error: err?.message })
+      );
+    } else {
+      resolve({ ok: false, error: 'Install cliclick on macOS for native drawing paths.' });
+    }
+  });
+}
+
+function focusBridgeWindow(rawTitle) {
+  return new Promise((resolve) => {
+    const clean = String(rawTitle || '').replace(/[^a-zA-Z0-9 ._-]/g, '').trim().slice(0, 64);
+    if (!clean) return resolve({ ok: false, error: 'Missing window title' });
+    if (process.platform === 'win32') {
+      const ps = `
+Add-Type -Name W -Namespace OA -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+$p = Get-Process | Where-Object { $_.MainWindowTitle -like '*${clean}*' } | Select-Object -First 1
+if ($p -and $p.MainWindowHandle -ne 0) {
+  [OA.W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
+  [OA.W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+  exit 0
+}
+$ws = New-Object -ComObject WScript.Shell
+if ($ws.AppActivate('${clean}')) { exit 0 } else { exit 1 }
+`.trim();
+      execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 6000 }, (err) =>
+        resolve({ ok: !err, output: !err ? `Focused & maximized ${clean}` : undefined, error: err ? `Window "${clean}" not found` : undefined })
+      );
+    } else if (process.platform === 'linux') {
+      execFile('wmctrl', ['-ia', clean], { timeout: 5000 }, () => {
+        execFile('wmctrl', ['-a', clean], { timeout: 5000 }, (err) =>
+          resolve({ ok: !err, output: !err ? `Focused ${clean}` : undefined, error: err?.message })
+        );
+      });
+    } else {
+      resolve({ ok: false, error: 'Window focus not supported on this OS.' });
+    }
+  });
+}
+
+function getBridgeScreenInfo() {
+  try {
+    const primary = screen.getPrimaryDisplay();
+    const cursor = screen.getCursorScreenPoint();
+    return {
+      ok: true,
+      width: primary?.bounds?.width || 1920,
+      height: primary?.bounds?.height || 1080,
+      scaleFactor: primary?.scaleFactor || 1,
+      cursorX: cursor?.x || 0,
+      cursorY: cursor?.y || 0,
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Failed to read display metrics' };
+  }
+}
+
 function typeBridgeText(text) {
   return new Promise((resolve) => {
     const clean = String(text || '');
@@ -883,12 +1446,49 @@ function startBuiltinBridgeServer() {
       return;
     }
 
+    if (req.url === '/screen' && req.method === 'GET') {
+      const info = getBridgeScreenInfo();
+      res.writeHead(info.ok ? 200 : 500);
+      res.end(JSON.stringify(info));
+      return;
+    }
+
+    if (req.url === '/apps' && req.method === 'GET') {
+      const apps = discoverExternalApps();
+      res.writeHead(200);
+      res.end(JSON.stringify({ ok: true, platform: process.platform, apps }));
+      return;
+    }
+
+    if (req.url === '/windows' && req.method === 'GET') {
+      const out = await listOpenWindows();
+      res.writeHead(out.ok ? 200 : 500);
+      res.end(JSON.stringify(out));
+      return;
+    }
+
     if (req.url === '/execute' && req.method === 'POST') {
       const body = await readBridgeJson(req);
       const { type, value, content, cwd } = body;
 
       if (type === 'open_app') {
         const out = await openDesktopApp(value, workspaceDir);
+        res.writeHead(out.ok ? 200 : 500);
+        res.end(JSON.stringify(out));
+        return;
+      }
+
+      if (type === 'open_in_app') {
+        const [appPart, ...fileParts] = String(value || '').split('|');
+        const filePart = (content ? String(content) : fileParts.join('|')).trim();
+        const out = await openDesktopApp(appPart.trim(), workspaceDir, filePart);
+        res.writeHead(out.ok ? 200 : 500);
+        res.end(JSON.stringify(out));
+        return;
+      }
+
+      if (type === 'list_windows') {
+        const out = await listOpenWindows();
         res.writeHead(out.ok ? 200 : 500);
         res.end(JSON.stringify(out));
         return;
@@ -985,6 +1585,35 @@ function startBuiltinBridgeServer() {
 
       if (type === 'drag_mouse') {
         const out = await dragBridgeMouse(value);
+        res.writeHead(out.ok ? 200 : 500);
+        res.end(JSON.stringify(out));
+        return;
+      }
+
+      if (type === 'draw_path') {
+        const out = await drawBridgePath(content ?? value);
+        res.writeHead(out.ok ? 200 : 500);
+        res.end(JSON.stringify(out));
+        return;
+      }
+
+      if (type === 'focus_window') {
+        const out = await focusBridgeWindow(value);
+        res.writeHead(out.ok ? 200 : 404);
+        res.end(JSON.stringify(out));
+        return;
+      }
+
+      if (type === 'wait') {
+        const ms = Math.max(50, Math.min(15000, Math.round(Number(value) || 400)));
+        await new Promise((r) => setTimeout(r, ms));
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, output: `Waited ${ms}ms` }));
+        return;
+      }
+
+      if (type === 'screen_info') {
+        const out = getBridgeScreenInfo();
         res.writeHead(out.ok ? 200 : 500);
         res.end(JSON.stringify(out));
         return;
@@ -1107,40 +1736,6 @@ async function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-    let isAuthPopup = false;
-    try {
-      const parsed = new URL(targetUrl);
-      const host = parsed.hostname.toLowerCase();
-      isAuthPopup =
-        parsed.protocol === 'https:' &&
-        (host === 'inspiring-hope-n5zxv.firebaseapp.com' ||
-          host.endsWith('.firebaseapp.com') ||
-          host === 'accounts.google.com' ||
-          host === 'apis.google.com' ||
-          host.endsWith('.google.com'));
-    } catch {
-      isAuthPopup = targetUrl === 'about:blank';
-    }
-
-    if (isAuthPopup || targetUrl === 'about:blank') {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 520,
-          height: 680,
-          parent: mainWindow || undefined,
-          icon: windowIcon,
-          autoHideMenuBar: true,
-          backgroundColor: '#ffffff',
-          webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true,
-          },
-        },
-      };
-    }
-
     if (/^https?:\/\//i.test(targetUrl)) {
       shell.openExternal(targetUrl);
     }

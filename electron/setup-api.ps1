@@ -4,72 +4,73 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($EnvFile) {
-  $envFile = $EnvFile
-  $envDir = Split-Path -Parent $envFile
-} else {
-  $envDir = Join-Path $env:APPDATA 'OpenAgent'
-  $envFile = Join-Path $envDir '.env'
+if (-not $EnvFile) {
+  $EnvFile = Join-Path $env:APPDATA 'OpenAgent\.env'
 }
 
+$envDir = Split-Path -Parent $EnvFile
 if (-not (Test-Path $envDir)) {
   New-Item -ItemType Directory -Path $envDir -Force | Out-Null
 }
 
+Write-Host '============================================' -ForegroundColor Cyan
+Write-Host '  OpenAgent Multi-Provider API Key Wizard' -ForegroundColor Cyan
+Write-Host '============================================' -ForegroundColor Cyan
+Write-Host "File: $EnvFile" -ForegroundColor DarkGray
 Write-Host ''
-Write-Host '=== OpenAgent NVIDIA NIM Setup ===' -ForegroundColor Green
-Write-Host "Saving privately to: $envFile"
+Write-Host 'Choose which provider key to save locally:' -ForegroundColor Yellow
+Write-Host '  1) NVIDIA NIM     (NVIDIA_API_KEY)'
+Write-Host '  2) Google Gemini  (GEMINI_API_KEY) - Free Tier'
+Write-Host '  3) Groq           (GROQ_API_KEY)   - Free Tier'
+Write-Host '  4) OpenRouter     (OPENROUTER_API_KEY) - Free Models'
 Write-Host ''
 
-$secureKey = Read-Host 'Paste your NVIDIA_API_KEY (input is hidden)' -AsSecureString
-$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+$choice = Read-Host 'Enter 1-4 [default: 1]'
+switch ($choice.Trim()) {
+  '2' { $varName = 'GEMINI_API_KEY'; $label = 'Google Gemini' }
+  '3' { $varName = 'GROQ_API_KEY'; $label = 'Groq' }
+  '4' { $varName = 'OPENROUTER_API_KEY'; $label = 'OpenRouter' }
+  default { $varName = 'NVIDIA_API_KEY'; $label = 'NVIDIA NIM' }
+}
+
+Write-Host ''
+$sec = Read-Host "Paste your $label API key (input hidden)" -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
 try {
-  $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+  $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 }
 
 if (-not $plainKey) {
-  Write-Host 'No key entered.' -ForegroundColor Yellow
-  exit 1
+  Write-Host 'No key entered. Nothing changed.' -ForegroundColor Yellow
+  exit 0
 }
 
-$escaped = $plainKey -replace '"', '\"'
-$lines = if (Test-Path $envFile) { [System.Collections.Generic.List[string]](Get-Content $envFile) } else { New-Object System.Collections.Generic.List[string] }
+$escaped = $plainKey.Replace('"', '\"')
+$lines = New-Object System.Collections.Generic.List[string]
+if (Test-Path $EnvFile) {
+  foreach ($line in Get-Content $EnvFile) {
+    $lines.Add($line)
+  }
+}
+
 $found = $false
 for ($i = 0; $i -lt $lines.Count; $i++) {
-  if ($lines[$i] -match '^NVIDIA_API_KEY=') {
-    $lines[$i] = "NVIDIA_API_KEY=`"$escaped`""
+  if ($lines[$i] -match "^$varName=") {
+    $lines[$i] = "$varName=`"$escaped`""
     $found = $true
     break
   }
 }
 if (-not $found) {
-  $lines.Add("NVIDIA_API_KEY=`"$escaped`"")
+  $lines.Add("$varName=`"$escaped`"")
 }
-Set-Content -Path $envFile -Value $lines -Encoding UTF8
+Set-Content -Path $EnvFile -Value $lines -Encoding UTF8
 
 Write-Host ''
-Write-Host "Saved NVIDIA_API_KEY locally. Testing moonshotai/kimi-k3.1-pro..." -ForegroundColor Cyan
-
-try {
-  $body = @{
-    model = 'moonshotai/kimi-k3.1-pro'
-    messages = @(@{ role = 'user'; content = 'Reply with OK' })
-    max_tokens = 16
-    seed = 0
-    reasoning_effort = 'low'
-  } | ConvertTo-Json -Depth 5
-  $null = Invoke-RestMethod `
-    -Uri 'https://integrate.api.nvidia.com/v1/chat/completions' `
-    -Method Post `
-    -Headers @{ Authorization = "Bearer $plainKey"; 'Content-Type' = 'application/json' } `
-    -Body $body `
-    -TimeoutSec 20
-  Write-Host 'TEST PASSED: NVIDIA NIM is active and responding! Click "Reload .env" in OpenAgent Settings.' -ForegroundColor Green
-} catch {
-  Write-Host "TEST FAILED: $($_.Exception.Message)" -ForegroundColor Red
-}
+Write-Host "Saved $varName locally on this PC!" -ForegroundColor Green
+Write-Host 'Open OpenAgent and click "AI Providers > Reload .env" (or Reload .env in the Providers tab).' -ForegroundColor Cyan
 
 if ($EnvFile) {
   Write-Host ''

@@ -83,6 +83,9 @@ type SettingsSection = 'models' | 'tools' | 'appearance' | 'controls';
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   nvidia: 'NVIDIA',
+  gemini: 'Gemini',
+  groq: 'Groq',
+  openrouter: 'OpenRouter',
 };
 
 export function SettingsPanel({
@@ -396,7 +399,7 @@ export function SettingsPanel({
               </div>
 
               {/* Provider Status */}
-              <div className="grid grid-cols-1 sm:max-w-sm gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {providerStatuses.map((p) => {
                   const selected = filterProvider === p.id;
                   const brand = PROVIDER_BRANDS[p.id];
@@ -477,8 +480,11 @@ export function SettingsPanel({
                     type="button"
                     onClick={async () => {
                       const tpl = [
-                        '# Add your NVIDIA NIM API key here (keep this file private)',
+                        '# Add your AI provider API keys here (keep this file private)',
                         'NVIDIA_API_KEY=""',
+                        'GEMINI_API_KEY=""',
+                        'GROQ_API_KEY=""',
+                        'OPENROUTER_API_KEY=""',
                       ].join('\n');
                       try {
                         await navigator.clipboard.writeText(tpl);
@@ -497,8 +503,11 @@ export function SettingsPanel({
                     type="button"
                     onClick={() => {
                       const tpl = [
-                        '# Add your NVIDIA NIM API key here (keep this file private)',
+                        '# Add your AI provider API keys here (keep this file private)',
                         'NVIDIA_API_KEY=""',
+                        'GEMINI_API_KEY=""',
+                        'GROQ_API_KEY=""',
+                        'OPENROUTER_API_KEY=""',
                       ].join('\n');
                       const blob = new Blob([tpl], { type: 'text/plain;charset=utf-8' });
                       const url = URL.createObjectURL(blob);
@@ -677,6 +686,9 @@ export function SettingsPanel({
                       aria-label="AI provider"
                     >
                       <option value="nvidia">NVIDIA NIM</option>
+                      <option value="gemini">Google Gemini</option>
+                      <option value="groq">Groq</option>
+                      <option value="openrouter">OpenRouter</option>
                     </select>
                   </div>
                   <input

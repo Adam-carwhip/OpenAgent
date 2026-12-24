@@ -22,6 +22,7 @@ import {
   Star,
 } from 'lucide-react';
 import { ModelId, ProviderId, SearchSource } from '../types';
+import { ErrorBanner } from './ErrorBanner';
 
 interface BrowserPanelProps {
   provider: ProviderId;
@@ -1149,9 +1150,7 @@ export function BrowserPanel({
                     </div>
 
                     {activeTab.error && (
-                      <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-neutral-950 p-4 text-sm text-red-700 dark:text-red-400">
-                        {activeTab.error}
-                      </div>
+                      <ErrorBanner error={activeTab.error} compact />
                     )}
 
                     {activeTab.aiSummary && (
@@ -1231,9 +1230,7 @@ export function BrowserPanel({
                       : 'Generating AI summary...'}
                   </div>
                 ) : activeTab.error ? (
-                  <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-neutral-950 p-4 text-sm text-red-700 dark:text-red-400">
-                    {activeTab.error}
-                  </div>
+                  <ErrorBanner error={activeTab.error} compact />
                 ) : activeTab.mode === 'search' ? (
                   <div className="space-y-3">
                     <div className="text-xs text-neutral-500">

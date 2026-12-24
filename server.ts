@@ -1,5 +1,6 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import dns from 'dns/promises';
 import net from 'net';
@@ -14,12 +15,209 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
-type ProviderId = 'nvidia';
+type ProviderId = 'nvidia' | 'gemini' | 'groq' | 'openrouter';
+type TaskKind = 'code' | 'video' | 'reasoning' | 'fast' | 'vision' | 'search' | 'hack' | 'media';
 
-const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const DEFAULT_NVIDIA_MODEL = 'moonshotai/kimi-k3.1-pro';
+interface ProviderConfig {
+  id: ProviderId;
+  name: string;
+  envVar: string;
+  baseUrl: string;
+  defaultModel: string;
+  keyUrl: string;
+  freeTierNote: string;
+  rank: number;
+  bestFor: string;
+  strengths: string[];
+}
 
-function normalizeProvider(_raw?: unknown): ProviderId {
+const PROVIDERS: Record<ProviderId, ProviderConfig> = {
+  gemini: {
+    id: 'gemini',
+    name: 'Google Gemini',
+    envVar: 'GEMINI_API_KEY',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-3.5-flash-lite',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    freeTierNote: 'Free tier with huge 1M+ token context window & native multimodal vision.',
+    rank: 1,
+    bestFor: 'Best overall: huge context, vision/docs & reliable free tier',
+    strengths: ['1M+ Context', 'Vision & Multimodal', 'Code & Apps', 'Free Tier'],
+  },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    envVar: 'NVIDIA_API_KEY',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    defaultModel: 'moonshotai/kimi-k3.1-pro',
+    keyUrl: 'https://build.nvidia.com',
+    freeTierNote: 'Free prototyping credits for Kimi K3.1 Pro, Nemotron 3 Ultra & Qwen.',
+    rank: 2,
+    bestFor: 'Deep reasoning, game/app building & enterprise open models',
+    strengths: ['Deep Reasoning', 'App & Game Code', 'Vision (Kimi)', 'Large Models'],
+  },
+  groq: {
+    id: 'groq',
+    name: 'Groq',
+    envVar: 'GROQ_API_KEY',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'openai/gpt-oss-120b',
+    keyUrl: 'https://console.groq.com/keys',
+    freeTierNote: 'Free ultra-fast LPU inference for gpt-oss-120b & gpt-oss-20b.',
+    rank: 3,
+    bestFor: 'Fastest speed: instant chat, quick commands & agent loops',
+    strengths: ['Sub-Second Speed', 'Agent Loops', 'Open Weights', 'Free Tier'],
+  },
+  openrouter: {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    envVar: 'OPENROUTER_API_KEY',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free',
+    keyUrl: 'https://openrouter.ai/keys',
+    freeTierNote: 'Live :free open models (Nemotron 3.5 Lightning & Super VL vision) via one key.',
+    rank: 4,
+    bestFor: 'Widest free model variety & backup vision/reasoning models',
+    strengths: ['Free Model Variety', 'Super VL Vision Free', 'Nemotron Free', 'Backup Route'],
+  },
+};
+
+// Ordered best -> last
+const PROVIDER_ORDER: ProviderId[] = ['gemini', 'nvidia', 'groq', 'openrouter'];
+
+const TASK_ROUTE_PRIORITY: Record<TaskKind, Array<{ provider: ProviderId; model: string }>> = {
+  code: [
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+  ],
+  video: [
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+  ],
+  reasoning: [
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+  ],
+  hack: [
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+  ],
+  vision: [
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+  ],
+  media: [
+    { provider: 'gemini', model: 'gemini-3.5-flash' },
+    { provider: 'nvidia', model: 'moonshotai/kimi-k3.1-pro' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+  ],
+  search: [
+    { provider: 'groq', model: 'openai/gpt-oss-20b' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
+  ],
+  fast: [
+    { provider: 'groq', model: 'openai/gpt-oss-20b' },
+    { provider: 'groq', model: 'openai/gpt-oss-120b' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
+  ],
+};
+
+function inferTaskKindFromPrompt(prompt: string, hasImages: boolean): TaskKind {
+  if (hasImages) return 'vision';
+  const p = prompt.toLowerCase();
+  if (/\b(video|reel|tiktok|short|promo|animation|motion graphic|فيديو|موشن|انيميشن|اعلان)\b/i.test(p)) return 'video';
+  if (/\b(build|create|code|app|game|website|landing|html|css|js|python|react|rust|c\+\+|calculator|dashboard|لعبة|تطبيق|موقع|كود|برنامج|صفحة)\b/i.test(p)) return 'code';
+  if (/\b(security|audit|harden|vuln|cve|exploit|defense|cyber|أمان|ثغرة|حماية)\b/i.test(p)) return 'hack';
+  if (/\b(plan|architect|compare|analyze|debug|math|proof|solve|why|think|خطة|تحليل|حل|مقارنة|سبب|اشرح)\b/i.test(p)) return 'reasoning';
+  if (/\b(search|find|news|latest|price|lookup|ابحث|اخبار|سعر)\b/i.test(p)) return 'search';
+  return 'fast';
+}
+
+function getCandidateRoutes(opts: {
+  requestedProvider: ProviderId;
+  requestedModel: string;
+  taskKind?: TaskKind;
+  autoRoute?: boolean;
+}): Array<{ provider: ProviderId; model: string }> {
+  const { requestedProvider, requestedModel, taskKind = 'fast', autoRoute = false } = opts;
+  if (!autoRoute) {
+    return [{ provider: requestedProvider, model: requestedModel }];
+  }
+
+  const ordered: Array<{ provider: ProviderId; model: string }> = [];
+  const seen = new Set<string>();
+  const pushIfConfigured = (provider: ProviderId, model: string) => {
+    if (!isProviderConfigured(provider)) return;
+    const key = `${provider}:${model}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push({ provider, model });
+  };
+
+  for (const cand of TASK_ROUTE_PRIORITY[taskKind] ?? TASK_ROUTE_PRIORITY.fast) {
+    pushIfConfigured(cand.provider, cand.model);
+  }
+  // Ensure any other configured provider can act as a last-resort backup
+  for (const p of PROVIDER_ORDER) {
+    pushIfConfigured(p, PROVIDERS[p].defaultModel);
+  }
+
+  if (ordered.length === 0) {
+    return [{ provider: requestedProvider, model: requestedModel }];
+  }
+  return ordered;
+}
+
+function buildAutoRoutingSummary() {
+  const categories: Array<{ id: TaskKind; label: string; desc: string }> = [
+    { id: 'code', label: 'Coding & Apps', desc: 'Games, websites, tools & multi-file projects' },
+    { id: 'reasoning', label: 'Deep Reasoning', desc: 'Planning, architecture, debugging & hard logic' },
+    { id: 'vision', label: 'Vision & Large Docs', desc: 'Images, screenshots & massive context windows' },
+    { id: 'fast', label: 'Fast Chat & Search', desc: 'Instant replies, web research & agent steps' },
+  ];
+  return categories.map((cat) => {
+    const candidates = TASK_ROUTE_PRIORITY[cat.id];
+    const active = candidates.find((c) => isProviderConfigured(c.provider)) ?? null;
+    return {
+      task: cat.id,
+      label: cat.label,
+      description: cat.desc,
+      activeProvider: active?.provider ?? null,
+      activeProviderName: active ? PROVIDERS[active.provider].name : null,
+      activeModel: active?.model ?? null,
+      preferredChain: candidates.slice(0, 4).map((c) => ({
+        provider: c.provider,
+        providerName: PROVIDERS[c.provider].name,
+        model: c.model,
+        configured: isProviderConfigured(c.provider),
+      })),
+    };
+  });
+}
+
+function normalizeProvider(raw?: unknown): ProviderId {
+  const val = String(raw || '').toLowerCase().trim();
+  if (val === 'gemini' || val === 'google') return 'gemini';
+  if (val === 'groq') return 'groq';
+  if (val === 'openrouter') return 'openrouter';
   return 'nvidia';
 }
 
@@ -32,20 +230,22 @@ function normalizeReasoningEffort(raw?: unknown): 'low' | 'medium' | 'high' {
 
 function sanitizeModelId(raw: unknown, fallback: string): string {
   const cleaned = String(raw || '').trim();
-  if (!cleaned || cleaned.length > 80 || !/^[a-zA-Z0-9._:/-]+$/.test(cleaned)) {
+  if (!cleaned || cleaned.length > 100 || !/^[a-zA-Z0-9._:/-]+$/.test(cleaned)) {
     return fallback;
   }
   return cleaned;
 }
 
-function getModel(requested?: string, _provider: ProviderId = 'nvidia'): string {
-  return sanitizeModelId(requested, DEFAULT_NVIDIA_MODEL);
+function getModel(requested?: string, provider: ProviderId = 'nvidia'): string {
+  return sanitizeModelId(requested, PROVIDERS[provider].defaultModel);
 }
 
-function getNormalizedNvidiaKey(): string {
-  let value = (process.env.NVIDIA_API_KEY ?? '').trim();
-  if (/^NVIDIA_API_KEY\s*=/i.test(value)) {
-    value = value.replace(/^NVIDIA_API_KEY\s*=/i, '').trim();
+function getNormalizedProviderKey(provider: ProviderId): string {
+  const envVar = PROVIDERS[provider].envVar;
+  let value = (process.env[envVar] ?? '').trim();
+  const assignRe = new RegExp(`^${envVar}\\s*=`, 'i');
+  if (assignRe.test(value)) {
+    value = value.replace(assignRe, '').trim();
   }
   if (
     (value.startsWith('"') && value.endsWith('"')) ||
@@ -59,22 +259,36 @@ function getNormalizedNvidiaKey(): string {
   return value.replace(/\s+/g, '');
 }
 
-function isEnvConfigured(name: string): boolean {
-  const value = name === 'NVIDIA_API_KEY' ? getNormalizedNvidiaKey() : process.env[name]?.trim() ?? '';
+function isProviderConfigured(provider: ProviderId): boolean {
+  const value = getNormalizedProviderKey(provider);
   return Boolean(value && !value.startsWith('MY_'));
 }
 
 function getProviderStatuses() {
-  return [
-    { id: 'nvidia', name: 'NVIDIA NIM', envVar: 'NVIDIA_API_KEY', configured: isEnvConfigured('NVIDIA_API_KEY') },
-  ];
+  return PROVIDER_ORDER.map((id) => {
+    const cfg = PROVIDERS[id];
+    return {
+      id: cfg.id,
+      name: cfg.name,
+      envVar: cfg.envVar,
+      configured: isProviderConfigured(id),
+      keyUrl: cfg.keyUrl,
+      freeTierNote: cfg.freeTierNote,
+      defaultModel: cfg.defaultModel,
+      rank: cfg.rank,
+      bestFor: cfg.bestFor,
+      strengths: cfg.strengths,
+    };
+  });
 }
 
-function getProviderMissingError(): string {
-  return 'NVIDIA_API_KEY is not configured. Add it in AI Studio Settings > Secrets or your local .env file.';
+function getProviderMissingError(provider: ProviderId): string {
+  const cfg = PROVIDERS[provider];
+  return `${cfg.envVar} is not configured. Add it in AI Studio Settings > Secrets or your local .env file on desktop (${cfg.name}).`;
 }
 
-async function callNvidia(opts: {
+async function callSingleProvider(opts: {
+  provider: ProviderId;
   model: string;
   systemInstruction: string;
   prompt: string;
@@ -84,10 +298,11 @@ async function callNvidia(opts: {
   seed?: number;
   imageUrls?: string[];
 }): Promise<string> {
-  const { model, systemInstruction, prompt, expectJson, reasoningEffort, maxTokens, seed, imageUrls } = opts;
-  const apiKey = getNormalizedNvidiaKey();
+  const { provider, model, systemInstruction, prompt, expectJson, reasoningEffort, maxTokens, seed, imageUrls } = opts;
+  const cfg = PROVIDERS[provider];
+  const apiKey = getNormalizedProviderKey(provider);
   if (!apiKey || apiKey.startsWith('MY_')) {
-    throw Object.assign(new Error(getProviderMissingError()), { statusCode: 503 });
+    throw Object.assign(new Error(getProviderMissingError(provider)), { statusCode: 503 });
   }
   const sys = expectJson
     ? `${systemInstruction}\n\nIMPORTANT: Respond with ONLY a valid raw JSON object. Do not wrap in markdown fences or add commentary.`
@@ -101,7 +316,7 @@ async function callNvidia(opts: {
     : [];
 
   const userContent =
-    safeImages.length > 0
+    safeImages.length > 0 && provider !== 'groq'
       ? [
           { type: 'text', text: prompt },
           ...safeImages.map((url) => ({
@@ -111,7 +326,7 @@ async function callNvidia(opts: {
         ]
       : prompt;
 
-  const isKimiPro = model.toLowerCase().includes('kimi-k3.1-pro');
+  const isKimiPro = provider === 'nvidia' && model.toLowerCase().includes('kimi-k3.1-pro');
   const bodyPayload: Record<string, unknown> = {
     model,
     messages: [
@@ -122,20 +337,26 @@ async function callNvidia(opts: {
   };
 
   if (isKimiPro) {
-    bodyPayload.max_tokens = maxTokens ?? 16384;
     bodyPayload.seed = seed ?? 0;
     bodyPayload.reasoning_effort = reasoningEffort ?? 'low';
-  } else if (typeof maxTokens === 'number') {
+  }
+  if (typeof maxTokens === 'number') {
     bodyPayload.max_tokens = maxTokens;
   }
 
-  const resp = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = process.env.APP_URL || 'http://localhost:3000';
+    headers['X-Title'] = 'OpenAgent';
+  }
+
+  const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers,
     body: JSON.stringify(bodyPayload),
   });
   const rawText = await resp.text();
@@ -144,7 +365,7 @@ async function callNvidia(opts: {
     detail?: string;
     title?: string;
     message?: string;
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
   } = {};
   try {
     json = JSON.parse(rawText);
@@ -152,19 +373,209 @@ async function callNvidia(opts: {
     // non-JSON response
   }
   if (!resp.ok) {
+    const errRoot = (Array.isArray(json) ? json[0] : json) as {
+      error?: { message?: string } | string;
+      detail?: string;
+      title?: string;
+      message?: string;
+    };
     const providerMsg =
-      (typeof json?.error === 'string' ? json.error : json?.error?.message) ||
-      json?.detail ||
-      json?.message ||
-      json?.title ||
+      (typeof errRoot?.error === 'string' ? errRoot.error : errRoot?.error?.message) ||
+      errRoot?.detail ||
+      errRoot?.message ||
+      errRoot?.title ||
       '';
     const message =
       resp.status === 401 || resp.status === 403
-        ? `NVIDIA NIM rejected your API key (HTTP ${resp.status})${providerMsg ? `: ${providerMsg}` : ''}. Update NVIDIA_API_KEY in Settings > Secrets (or your local .env file on desktop) with a valid active key.`
-        : providerMsg || `NVIDIA NIM returned HTTP ${resp.status}`;
+        ? `${cfg.name} rejected your API key (HTTP ${resp.status})${providerMsg ? `: ${providerMsg}` : ''}. Update ${cfg.envVar} in Settings > Secrets (or your local .env file on desktop) with a valid active key.`
+        : providerMsg || `${cfg.name} returned HTTP ${resp.status}`;
     throw Object.assign(new Error(message), { statusCode: resp.status });
   }
-  return String(json?.choices?.[0]?.message?.content ?? '');
+  const content = json?.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) {
+    return content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('');
+  }
+  return String(content ?? '');
+}
+
+async function callAiProviderWithMeta(opts: {
+  provider?: ProviderId;
+  model: string;
+  systemInstruction: string;
+  prompt: string;
+  expectJson?: boolean;
+  reasoningEffort?: 'low' | 'medium' | 'high';
+  maxTokens?: number;
+  seed?: number;
+  imageUrls?: string[];
+  autoRoute?: boolean;
+  taskKind?: TaskKind;
+}): Promise<{ text: string; usedProvider: ProviderId; usedModel: string; autoRouted: boolean }> {
+  const requestedProvider: ProviderId = opts.provider ? normalizeProvider(opts.provider) : 'gemini';
+  const candidates = getCandidateRoutes({
+    requestedProvider,
+    requestedModel: opts.model,
+    taskKind: opts.taskKind,
+    autoRoute: Boolean(opts.autoRoute),
+  });
+
+  let lastErr: unknown = null;
+  for (const cand of candidates) {
+    try {
+      const text = await callSingleProvider({
+        ...opts,
+        provider: cand.provider,
+        model: cand.model,
+      });
+      return {
+        text,
+        usedProvider: cand.provider,
+        usedModel: cand.model,
+        autoRouted: Boolean(opts.autoRoute),
+      };
+    } catch (err) {
+      lastErr = err;
+      if (!opts.autoRoute || candidates.length <= 1) {
+        throw err;
+      }
+      // Continue trying the next configured provider/model in ranked order
+    }
+  }
+  throw lastErr ?? new Error('No configured AI provider could respond.');
+}
+
+async function callAiProvider(opts: Parameters<typeof callAiProviderWithMeta>[0]): Promise<string> {
+  const res = await callAiProviderWithMeta(opts);
+  return res.text;
+}
+
+// Local On-Device Database (atomic JSON file, no cloud/Google account required)
+const LOCAL_DB_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+interface LocalConversation {
+  id: string;
+  ownerId: string;
+  title: string;
+  lastMessagePreview: string;
+  messageCount: number;
+  model: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+interface LocalDatabase {
+  version: number;
+  updatedAtMs: number;
+  conversations: LocalConversation[];
+  messages: Record<string, Array<Record<string, unknown>>>;
+}
+
+function getLocalDbPath(): string {
+  const configured = process.env.OPENAGENT_DB_PATH?.trim();
+  if (configured) return path.resolve(configured);
+  return path.resolve(process.cwd(), 'data', 'openagent-db.json');
+}
+
+function createEmptyLocalDb(): LocalDatabase {
+  return {
+    version: 1,
+    updatedAtMs: Date.now(),
+    conversations: [],
+    messages: {},
+  };
+}
+
+function readLocalDb(): LocalDatabase {
+  const dbPath = getLocalDbPath();
+  try {
+    if (!fs.existsSync(dbPath)) return createEmptyLocalDb();
+    const raw = fs.readFileSync(dbPath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<LocalDatabase>;
+    const conversations = Array.isArray(parsed.conversations) ? parsed.conversations : [];
+    const messages = parsed.messages && typeof parsed.messages === 'object' && !Array.isArray(parsed.messages)
+      ? parsed.messages
+      : {};
+    return {
+      version: 1,
+      updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : Date.now(),
+      conversations: conversations as LocalConversation[],
+      messages: messages as Record<string, Array<Record<string, unknown>>>,
+    };
+  } catch {
+    return createEmptyLocalDb();
+  }
+}
+
+function writeLocalDb(db: LocalDatabase): void {
+  const dbPath = getLocalDbPath();
+  const dir = path.dirname(dbPath);
+  fs.mkdirSync(dir, { recursive: true });
+  db.updatedAtMs = Date.now();
+  const tmpPath = `${dbPath}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
+  fs.renameSync(tmpPath, dbPath);
+}
+
+function clampLocalStr(raw: unknown, maxLen: number): string {
+  return String(raw ?? '').slice(0, maxLen);
+}
+
+function sanitizeLocalMessage(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const msg = raw as Record<string, unknown>;
+  const id = String(msg.id ?? '').trim();
+  if (!LOCAL_DB_ID_RE.test(id)) return null;
+  const cleaned: Record<string, unknown> = {
+    id,
+    role: msg.role === 'user' ? 'user' : 'agent',
+    text: clampLocalStr(msg.text, 64000),
+    time: clampLocalStr(msg.time || '00:00', 32),
+  };
+  const validCategories = new Set(['desktop', 'search', 'media', 'code', 'video', 'chat']);
+  if (typeof msg.category === 'string' && validCategories.has(msg.category)) {
+    cleaned.category = msg.category;
+  }
+  if (typeof msg.isError === 'boolean') cleaned.isError = msg.isError;
+  if (typeof msg.actionLabel === 'string') cleaned.actionLabel = clampLocalStr(msg.actionLabel, 80);
+  if (typeof msg.actionView === 'string') cleaned.actionView = clampLocalStr(msg.actionView, 32);
+  if (typeof msg.codeTabId === 'string') cleaned.codeTabId = clampLocalStr(msg.codeTabId, 128);
+  if (msg.codeTabKind === 'code' || msg.codeTabKind === 'video') cleaned.codeTabKind = msg.codeTabKind;
+  if (Array.isArray(msg.steps)) {
+    cleaned.steps = msg.steps.slice(0, 20).map((s) => {
+      const step = (s ?? {}) as Record<string, unknown>;
+      return {
+        label: clampLocalStr(step.label, 200),
+        target: clampLocalStr(step.target || 'chat', 32),
+        status: clampLocalStr(step.status || 'done', 16),
+      };
+    });
+  }
+  if (Array.isArray(msg.osActions)) {
+    cleaned.osActions = msg.osActions.slice(0, 20).map((a) => {
+      const act = (a ?? {}) as Record<string, unknown>;
+      const out: Record<string, unknown> = {
+        type: clampLocalStr(act.type, 32),
+        value: clampLocalStr(act.value, 2000),
+        label: clampLocalStr(act.label, 200),
+      };
+      if (typeof act.status === 'string') out.status = clampLocalStr(act.status, 16);
+      if (typeof act.result === 'string') out.result = clampLocalStr(act.result, 4000);
+      if (typeof act.imageDataUrl === 'string' && act.imageDataUrl.length < 250_000 && act.imageDataUrl.startsWith('data:image/')) {
+        out.imageDataUrl = act.imageDataUrl;
+      }
+      return out;
+    });
+  }
+  if (Array.isArray(msg.sources)) {
+    cleaned.sources = msg.sources.slice(0, 15).map((s) => {
+      const src = (s ?? {}) as Record<string, unknown>;
+      return {
+        url: clampLocalStr(src.url, 500),
+        title: clampLocalStr(src.title || src.url, 200),
+      };
+    });
+  }
+  return cleaned;
 }
 
 function parseJsonSafe<T>(text: string | undefined, fallback: T): T {
@@ -190,61 +601,337 @@ async function createServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
 
+  app.get('/api/local-db/status', (_req, res) => {
+    const db = readLocalDb();
+    const messageCount = Object.values(db.messages).reduce((acc, list) => acc + (Array.isArray(list) ? list.length : 0), 0);
+    const dbPath = getLocalDbPath();
+    res.json({
+      ok: true,
+      mode: 'local-file',
+      fileName: path.basename(dbPath),
+      conversationCount: db.conversations.length,
+      messageCount,
+      updatedAtMs: db.updatedAtMs,
+    });
+  });
+
+  app.get('/api/local-db/conversations', (_req, res) => {
+    const db = readLocalDb();
+    const items = [...db.conversations].sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    res.json({ conversations: items });
+  });
+
+  app.post('/api/local-db/conversations', (req, res) => {
+    const id = String(req.body?.id ?? '').trim();
+    if (!LOCAL_DB_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid conversation ID.' });
+      return;
+    }
+    const db = readLocalDb();
+    const now = Date.now();
+    const title = clampLocalStr(String(req.body?.title ?? '').trim() || 'New chat', 120);
+    const preview = clampLocalStr(String(req.body?.lastMessagePreview ?? req.body?.preview ?? '').trim(), 200);
+    const model = clampLocalStr(req.body?.model ?? '', 120);
+    const existingIdx = db.conversations.findIndex((c) => c.id === id);
+    const record: LocalConversation = {
+      id,
+      ownerId: 'local',
+      title,
+      lastMessagePreview: preview,
+      messageCount: typeof req.body?.messageCount === 'number' ? Math.max(0, Math.min(5000, Math.round(req.body.messageCount))) : 0,
+      model,
+      createdAtMs: existingIdx >= 0 ? db.conversations[existingIdx].createdAtMs : now,
+      updatedAtMs: now,
+    };
+    if (existingIdx >= 0) {
+      db.conversations[existingIdx] = record;
+    } else {
+      db.conversations.unshift(record);
+      if (db.conversations.length > 2000) {
+        const removed = db.conversations.splice(2000);
+        for (const r of removed) delete db.messages[r.id];
+      }
+    }
+    if (!Array.isArray(db.messages[id])) db.messages[id] = [];
+    writeLocalDb(db);
+    res.json({ ok: true, conversation: record });
+  });
+
+  app.patch('/api/local-db/conversations/:id', (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!LOCAL_DB_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid conversation ID.' });
+      return;
+    }
+    const db = readLocalDb();
+    const idx = db.conversations.findIndex((c) => c.id === id);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Conversation not found.' });
+      return;
+    }
+    const curr = db.conversations[idx];
+    if (typeof req.body?.title === 'string' && req.body.title.trim()) {
+      curr.title = clampLocalStr(req.body.title.trim(), 120);
+    }
+    if (typeof req.body?.lastMessagePreview === 'string' || typeof req.body?.preview === 'string') {
+      curr.lastMessagePreview = clampLocalStr((req.body.lastMessagePreview ?? req.body.preview).trim(), 200);
+    }
+    if (typeof req.body?.messageCount === 'number') {
+      curr.messageCount = Math.max(0, Math.min(5000, Math.round(req.body.messageCount)));
+    }
+    if (typeof req.body?.model === 'string') {
+      curr.model = clampLocalStr(req.body.model, 120);
+    }
+    curr.updatedAtMs = Date.now();
+    db.conversations[idx] = curr;
+    writeLocalDb(db);
+    res.json({ ok: true, conversation: curr });
+  });
+
+  app.delete('/api/local-db/conversations/:id', (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!LOCAL_DB_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid conversation ID.' });
+      return;
+    }
+    const db = readLocalDb();
+    db.conversations = db.conversations.filter((c) => c.id !== id);
+    delete db.messages[id];
+    writeLocalDb(db);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/local-db/conversations/:id/messages', (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!LOCAL_DB_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid conversation ID.' });
+      return;
+    }
+    const db = readLocalDb();
+    res.json({ messages: Array.isArray(db.messages[id]) ? db.messages[id] : [] });
+  });
+
+  app.post('/api/local-db/conversations/:id/messages', (req, res) => {
+    const id = String(req.params.id ?? '').trim();
+    if (!LOCAL_DB_ID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid conversation ID.' });
+      return;
+    }
+    const cleaned = sanitizeLocalMessage(req.body?.message ?? req.body);
+    if (!cleaned) {
+      res.status(400).json({ error: 'Invalid message payload.' });
+      return;
+    }
+    const db = readLocalDb();
+    const list = Array.isArray(db.messages[id]) ? db.messages[id] : [];
+    const existingIdx = list.findIndex((m) => m.id === cleaned.id);
+    if (existingIdx >= 0) {
+      list[existingIdx] = cleaned;
+    } else {
+      list.push(cleaned);
+      if (list.length > 1000) list.splice(0, list.length - 1000);
+    }
+    db.messages[id] = list;
+    const convIdx = db.conversations.findIndex((c) => c.id === id);
+    if (convIdx >= 0) {
+      db.conversations[convIdx].messageCount = list.length;
+      db.conversations[convIdx].updatedAtMs = Date.now();
+      const previewText = String(cleaned.text || '').trim();
+      if (previewText) db.conversations[convIdx].lastMessagePreview = clampLocalStr(previewText, 200);
+    }
+    writeLocalDb(db);
+    res.json({ ok: true, count: list.length });
+  });
+
+  app.get('/api/local-db/export', (_req, res) => {
+    const db = readLocalDb();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="openagent-local-backup.json"');
+    res.send(JSON.stringify(db, null, 2));
+  });
+
+  app.post('/api/local-db/import', (req, res) => {
+    const incoming = req.body as Partial<LocalDatabase>;
+    if (!incoming || !Array.isArray(incoming.conversations) || !incoming.messages || typeof incoming.messages !== 'object') {
+      res.status(400).json({ error: 'Invalid backup file format.' });
+      return;
+    }
+    const db = createEmptyLocalDb();
+    const seen = new Set<string>();
+    for (const item of incoming.conversations.slice(0, 2000)) {
+      if (!item || typeof item !== 'object') continue;
+      const cid = String(item.id ?? '').trim();
+      if (!LOCAL_DB_ID_RE.test(cid) || seen.has(cid)) continue;
+      seen.add(cid);
+      const rawMsgs = Array.isArray((incoming.messages as Record<string, unknown>)[cid])
+        ? ((incoming.messages as Record<string, unknown[]>)[cid]).slice(-1000)
+        : [];
+      const msgs = rawMsgs.map(sanitizeLocalMessage).filter((m): m is Record<string, unknown> => m !== null);
+      db.messages[cid] = msgs;
+      db.conversations.push({
+        id: cid,
+        ownerId: 'local',
+        title: clampLocalStr(String(item.title || 'Imported chat').trim(), 120),
+        lastMessagePreview: clampLocalStr(String(item.lastMessagePreview || '').trim(), 200),
+        messageCount: msgs.length,
+        model: clampLocalStr(item.model || '', 120),
+        createdAtMs: typeof item.createdAtMs === 'number' ? item.createdAtMs : Date.now(),
+        updatedAtMs: typeof item.updatedAtMs === 'number' ? item.updatedAtMs : Date.now(),
+      });
+    }
+    writeLocalDb(db);
+    res.json({ ok: true, conversationCount: db.conversations.length });
+  });
+
+  app.post('/api/local-db/clear', (_req, res) => {
+    writeLocalDb(createEmptyLocalDb());
+    res.json({ ok: true });
+  });
+
   app.get('/api/agent/models', (_req, res) => {
     const providers = getProviderStatuses();
+    const firstConfigured = providers.find((p) => p.configured)?.id ?? 'gemini';
     res.json({
       configured: providers.some((p) => p.configured),
-      defaultProvider: 'nvidia',
-      defaultModel: DEFAULT_NVIDIA_MODEL,
+      defaultProvider: firstConfigured,
+      defaultModel: PROVIDERS[firstConfigured as ProviderId].defaultModel,
       providers,
+      autoRouting: buildAutoRoutingSummary(),
       models: [
         {
           id: 'moonshotai/kimi-k3.1-pro',
           provider: 'nvidia',
           name: 'Kimi K3.1 Pro (NVIDIA)',
-          descriptionEn: 'Default multimodal vision, reasoning (low/medium/high), coding, and planning model on NVIDIA NIM.',
+          descriptionEn: 'Top multimodal vision, planning, and full-app coding model with adjustable reasoning.',
+          rank: 1,
+          bestFor: 'Best for apps, games, planning & vision',
+          freeTier: true,
         },
         {
-          id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
-          provider: 'nvidia',
-          name: 'Nemotron 3.5 Lightning 30B',
-          descriptionEn: 'Fast general coding, agent loops, and reasoning hosted on NVIDIA NIM.',
+          id: 'gemini-3.1-pro-preview',
+          provider: 'gemini',
+          name: 'Gemini 3.1 Pro',
+          descriptionEn: 'Frontier coding, architecture, and deep multi-step reasoning via Google AI Studio.',
+          rank: 2,
+          bestFor: 'Best for hardest coding & architecture',
+          freeTier: false,
+        },
+        {
+          id: 'gemini-3.5-flash',
+          provider: 'gemini',
+          name: 'Gemini 3.5 Flash',
+          descriptionEn: 'Fast multimodal model with huge 1M+ token context via Google AI Studio free tier.',
+          rank: 3,
+          bestFor: 'Best free all-rounder & long docs',
+          freeTier: true,
+        },
+        {
+          id: 'nvidia/nemotron-3.5-super-vl:free',
+          provider: 'openrouter',
+          name: 'Nemotron 3.5 Super VL (Free)',
+          descriptionEn: 'Free multimodal vision & reasoning model on OpenRouter.',
+          rank: 4,
+          bestFor: 'Best free vision & screenshot control',
+          freeTier: true,
         },
         {
           id: 'nvidia/nemotron-3-ultra-550b-a55b',
           provider: 'nvidia',
           name: 'Nemotron 3 Ultra 550B',
           descriptionEn: 'Frontier large-scale reasoning and architecture model on NVIDIA NIM.',
+          rank: 5,
+          bestFor: 'Best for massive open reasoning',
+          freeTier: true,
         },
         {
-          id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-          provider: 'nvidia',
-          name: 'Nemotron 3 Nano Reasoning',
-          descriptionEn: 'Compact multi-step reasoning model hosted on NVIDIA NIM.',
+          id: 'openai/gpt-oss-120b',
+          provider: 'groq',
+          name: 'GPT-OSS 120B (Groq Free)',
+          descriptionEn: 'Large open reasoning powerhouse served ultra-fast on Groq.',
+          rank: 6,
+          bestFor: 'Best fast heavy reasoning & coding',
+          freeTier: true,
+        },
+        {
+          id: 'nvidia/nemotron-3.5-lightning:free',
+          provider: 'openrouter',
+          name: 'Nemotron 3.5 Lightning (Free)',
+          descriptionEn: 'Fast open coding & agent model on OpenRouter free tier.',
+          rank: 7,
+          bestFor: 'Best fast free coding & agents',
+          freeTier: true,
+        },
+        {
+          id: 'openai/gpt-oss-20b',
+          provider: 'groq',
+          name: 'GPT-OSS 20B (Groq Free)',
+          descriptionEn: 'Ultra-fast assistant running at sub-second LPU speeds on Groq free tier.',
+          rank: 8,
+          bestFor: 'Best instant daily chat & search',
+          freeTier: true,
         },
         {
           id: 'qwen/qwen4-35b-a3b',
           provider: 'nvidia',
           name: 'Qwen 4 35B (NVIDIA)',
           descriptionEn: 'High-accuracy multilingual and coding assistant on NVIDIA NIM.',
+          rank: 9,
+          bestFor: 'Best for Arabic & multilingual',
+          freeTier: true,
         },
         {
-          id: 'z-ai/glm-5.3-flash',
-          provider: 'nvidia',
-          name: 'GLM 5.3 Flash (NVIDIA)',
-          descriptionEn: 'Ultra-fast agentic & code generation model served via NVIDIA NIM.',
+          id: 'qwen/qwen3-coder:free',
+          provider: 'openrouter',
+          name: 'Qwen 3 Coder (OpenRouter)',
+          descriptionEn: 'Dedicated coding & app-building model on OpenRouter.',
+          rank: 10,
+          bestFor: 'Dedicated code generation',
+          freeTier: false,
         },
         {
-          id: 'minimaxai/minimax-m3.1-flash',
-          provider: 'nvidia',
-          name: 'MiniMax M3.1 Flash (NVIDIA)',
-          descriptionEn: 'Fast balanced chat and tool-calling model hosted on NVIDIA NIM.',
+          id: 'deepseek/deepseek-r1-0528:free',
+          provider: 'openrouter',
+          name: 'DeepSeek R1 (OpenRouter)',
+          descriptionEn: 'Open-weight deep reasoning model on OpenRouter.',
+          rank: 11,
+          bestFor: 'Deep reasoning & logic',
+          freeTier: false,
         },
         {
-          id: 'google/gemma-3-12b-it',
+          id: 'nvidia/nemotron-3.5-lightning-30b-a3b',
           provider: 'nvidia',
-          name: 'Gemma 3 12B (NVIDIA)',
-          descriptionEn: 'Lightweight open-weights instruction model served via NVIDIA NIM.',
+          name: 'Nemotron 3.5 Lightning 30B',
+          descriptionEn: 'Fast general coding, agent loops, and reasoning hosted on NVIDIA NIM.',
+          rank: 12,
+          bestFor: 'Fast agent tool loops',
+          freeTier: true,
+        },
+        {
+          id: 'google/gemma-4-31b-it:free',
+          provider: 'openrouter',
+          name: 'Gemma 4 31B (OpenRouter Free)',
+          descriptionEn: 'Open-weights instruction & multimodal model free on OpenRouter.',
+          rank: 13,
+          bestFor: 'Strong free open chat & vision',
+          freeTier: true,
+        },
+        {
+          id: 'gemini-3.5-flash-lite',
+          provider: 'gemini',
+          name: 'Gemini 3.5 Flash-Lite',
+          descriptionEn: 'Lightweight, high-throughput free tier model for rapid agent steps.',
+          rank: 14,
+          bestFor: 'Ultra-high free quota & speed',
+          freeTier: true,
+        },
+        {
+          id: 'z-ai/glm-5.3:free',
+          provider: 'openrouter',
+          name: 'GLM 5.3 (OpenRouter Free)',
+          descriptionEn: 'Capable multilingual & coding model on OpenRouter free tier.',
+          rank: 15,
+          bestFor: 'Free multilingual backup',
+          freeTier: true,
         },
       ],
     });
@@ -259,6 +946,7 @@ async function createServer() {
         reloaded: true,
         configured: providers.some((p) => p.configured),
         providers,
+        autoRouting: buildAutoRoutingSummary(),
       });
     } catch (err: unknown) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to reload .env' });
@@ -270,7 +958,8 @@ async function createServer() {
     const model = getModel(req.body?.model, provider);
     const started = Date.now();
     try {
-      await callNvidia({
+      await callAiProvider({
+        provider,
         model,
         systemInstruction: 'Reply with OK only.',
         prompt: 'ping',
@@ -285,7 +974,7 @@ async function createServer() {
         provider,
         model,
         latencyMs: Date.now() - started,
-        error: err instanceof Error ? err.message : 'NVIDIA NIM test failed',
+        error: err instanceof Error ? err.message : `${PROVIDERS[provider].name} test failed`,
       });
     }
   });
@@ -370,13 +1059,19 @@ Provide 1 to 6 concrete "osActions" ONLY when category is "desktop" (otherwise r
 Return JSON with keys: category, title, summary, actionQuery, appToOpen, steps (array of {label, target}), osActions (array of {type, value, label}).
 Write all human-readable labels and summary in concise English.${skillBlock}`;
 
-      const outputText = await callNvidia({
+      const hasImages = Array.isArray(req.body?.imageUrls) && req.body.imageUrls.length > 0;
+      const autoRoute = Boolean(req.body?.autoRoute);
+      const taskKind = inferTaskKindFromPrompt(prompt, hasImages);
+      const { text: outputText, usedProvider, usedModel, autoRouted } = await callAiProviderWithMeta({
+        provider,
         model,
         systemInstruction,
         prompt,
         expectJson: true,
         reasoningEffort: normalizeReasoningEffort(req.body?.thinkingLevel),
-        imageUrls: Array.isArray(req.body?.imageUrls) ? req.body.imageUrls : undefined,
+        imageUrls: hasImages ? req.body.imageUrls : undefined,
+        autoRoute,
+        taskKind,
       });
 
       const data = parseJsonSafe(outputText, {
@@ -391,7 +1086,7 @@ Write all human-readable labels and summary in concise English.${skillBlock}`;
         osActions: [],
       });
 
-      res.json(data);
+      res.json({ ...data, usedProvider, usedModel, autoRouted, taskKind });
     } catch (err: unknown) {
       const status = (err as { statusCode?: number })?.statusCode || 500;
       const message = err instanceof Error ? err.message : 'Failed to plan task';
@@ -447,11 +1142,14 @@ Return STRICT JSON with keys:
   - "allowCustom": true
 Keep everything concise and practical.`;
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt,
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: req.body?.kind === 'video' ? 'video' : 'reasoning',
       });
 
       const fallbackQuestions =
@@ -599,11 +1297,14 @@ Write complete, bug-free, production-quality code. Never leave placeholders or T
         .filter(Boolean)
         .join('\n\n');
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt: fullPrompt,
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: req.body?.kind === 'video' ? 'video' : 'code',
       });
 
       const parsed = parseJsonSafe<{
@@ -672,10 +1373,13 @@ Write complete, bug-free, production-quality code. Never leave placeholders or T
         'You are OpenAgent built-in AI Browser assistant. Return clear, scannable notes with concise headings and bullets.';
 
       const sources: Array<{ url: string; title?: string }> = [];
-      const summary = await callNvidia({
+      const summary = await callAiProvider({
+        provider,
         model,
         systemInstruction: `${systemInstruction} Note: Use the built-in Live Web / Reader / Search tabs for live page fetching and open-web results; provide your best structured briefing and flag anything that should be verified live.`,
         prompt,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'search',
       });
 
       res.json({
@@ -703,11 +1407,14 @@ Write complete, bug-free, production-quality code. Never leave placeholders or T
       }
 
       const sources: Array<{ url: string; title?: string }> = [];
-      const answer = await callNvidia({
+      const answer = await callAiProvider({
+        provider,
         model,
         systemInstruction:
-          'You are OpenAgent Research Agent powered by NVIDIA NIM. Answer accurately, clearly, and concisely in clear English.',
+          'You are OpenAgent Research Agent. Answer accurately, clearly, and concisely in clear English.',
         prompt: query,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'search',
       });
 
       res.json({ answer, sources });
@@ -758,11 +1465,14 @@ Do NOT include external scripts, CDNs, or network fetches inside generated code.
 Return JSON with keys: explanation, terminalSummary, files (array of {name, language: "html"|"css"|"javascript", content}).
 Write "explanation" and "terminalSummary" in concise English.`;
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt: userPrompt,
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'code',
       });
 
       const parsed = parseJsonSafe(outputText, {
@@ -805,11 +1515,14 @@ Keep captions punchy and readable. Choose filterPreset from: "original", "monoch
 Return JSON with keys: title, aspectRatio ("16:9"|"9:16"|"1:1"), filterPreset, summary, clips (array of {label, startSec, endSec, caption, transition, audioCue}).
 Write all labels, captions, transitions, and voiceover notes in English.`;
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt,
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'media',
       });
 
       const parsed = parseJsonSafe(outputText, {
@@ -860,11 +1573,14 @@ Return ONLY valid JSON with keys:
 - "commands": array of safe developer terminal commands to test/build/run (strings)
 Keep copy crisp and technical.`;
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt: inputText.slice(0, 24000),
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'hack',
       });
 
       const parsed = parseJsonSafe(outputText, {
@@ -931,11 +1647,14 @@ Return ONLY valid JSON with keys:
 - "renderCommand": single command to preview or render the final MP4 output
 - "cameraAndStyleNotes": array of 3-5 concise directing notes (typography, color palette, motion easing, audio cues)`;
 
-      const outputText = await callNvidia({
+      const outputText = await callAiProvider({
+        provider,
         model,
         systemInstruction,
         prompt: `Video brief (${aspectRatio}, ${resolution} / ${dims}, ${fps}fps, ${durationSec}s):\n${prompt}`,
         expectJson: true,
+        autoRoute: Boolean(req.body?.autoRoute),
+        taskKind: 'video',
       });
 
       const parsed = parseJsonSafe(outputText, {
@@ -953,6 +1672,321 @@ Return ONLY valid JSON with keys:
       console.error('/api/agent/video error:', err);
       const status = (err as { statusCode?: number })?.statusCode || 500;
       const message = err instanceof Error ? err.message : 'Pro video generation failed';
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/agent/cad', async (req, res) => {
+    try {
+      const prompt = String(req.body?.prompt ?? '').trim();
+      const provider = normalizeProvider(req.body?.provider);
+      const model = getModel(req.body?.model, provider);
+      const autoRoute = req.body?.autoRoute !== false;
+      const extrudeHeightMm = Math.max(1, Math.min(500, Number(req.body?.extrudeHeightMm) || 10));
+
+      if (!prompt) {
+        res.status(400).json({ error: 'Please describe the CAD part, floor plan, or mechanical drawing first.' });
+        return;
+      }
+
+      const systemInstruction = `You are a senior mechanical & architectural CAD engineer.
+Design an accurate, clean parametric 2D+3D CAD drawing in MILLIMETERS (origin 0,0 bottom-left).
+Include real structural outlines, mounting holes / windows / slots, centerlines, and dimension callouts.
+Return 6 to 22 clean entities. Allowed entity types:
+- "rect": { "type":"rect", "layer":"OUTLINE"|"INNER"|"ROOM", "color":"#38bdf8", "x1":num, "y1":num, "w":num, "h":num, "extrudeMm":num }
+- "circle": { "type":"circle", "layer":"HOLES"|"OUTLINE", "color":"#22c55e", "cx":num, "cy":num, "r":num, "extrudeMm":num }
+- "line": { "type":"line", "layer":"CENTERLINE"|"WALL"|"DETAIL", "color":"#94a3b8", "x1":num, "y1":num, "x2":num, "y2":num }
+- "polygon": { "type":"polygon", "layer":"OUTLINE", "color":"#38bdf8", "points":[[x,y],...], "extrudeMm":num }
+- "polyline": { "type":"polyline", "layer":"DETAIL", "color":"#06b6d4", "points":[[x,y],...] }
+- "dimension": { "type":"dimension", "layer":"DIMENSIONS", "color":"#facc15", "x1":num, "y1":num, "x2":num, "y2":num, "text":"120 mm" }
+- "text": { "type":"text", "layer":"ANNOTATIONS", "color":"#e2e8f0", "x1":num, "y1":num, "text":"Label", "height":5 }
+
+Keep coordinates cleanly within [0, widthMm] x [0, heightMm] (except dimension callouts slightly outside).
+Return ONLY raw valid JSON:
+{ "title": string, "summary": string, "widthMm": number, "heightMm": number, "extrudeHeightMm": number, "entities": [...] }.`;
+
+      const { text, usedProvider, usedModel, autoRouted } = await callAiProviderWithMeta({
+        provider,
+        model,
+        systemInstruction,
+        prompt: `CAD Design Request (default extrusion ${extrudeHeightMm}mm):\n${prompt}`,
+        expectJson: true,
+        autoRoute,
+        taskKind: 'code',
+        reasoningEffort: normalizeReasoningEffort(req.body?.thinkingLevel),
+      });
+
+      const parsed = parseJsonSafe<{
+        title?: string;
+        summary?: string;
+        widthMm?: number;
+        heightMm?: number;
+        extrudeHeightMm?: number;
+        entities?: Array<Record<string, unknown>>;
+      }>(text, {});
+
+      const widthMm = Math.max(20, Math.min(50000, Number(parsed.widthMm) || 120));
+      const heightMm = Math.max(20, Math.min(50000, Number(parsed.heightMm) || 80));
+      const outExtrude = Math.max(1, Math.min(5000, Number(parsed.extrudeHeightMm) || extrudeHeightMm));
+      const validTypes = new Set(['line', 'rect', 'circle', 'polygon', 'polyline', 'text', 'dimension']);
+
+      const entities = (Array.isArray(parsed.entities) ? parsed.entities : [])
+        .slice(0, 60)
+        .filter((e) => e && validTypes.has(String(e.type ?? '')))
+        .map((e, idx) => {
+          const type = String(e.type) as string;
+          const colorRaw = String(e.color ?? '#38bdf8').trim();
+          const color = /^#[0-9a-fA-F]{3,8}$/.test(colorRaw) ? colorRaw : '#38bdf8';
+          const pts = Array.isArray(e.points)
+            ? e.points
+                .slice(0, 60)
+                .map((p) => {
+                  if (Array.isArray(p) && p.length >= 2) {
+                    const x = Number(p[0]), y = Number(p[1]);
+                    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+                  }
+                  if (p && typeof p === 'object') {
+                    const o = p as Record<string, unknown>;
+                    const x = Number(o.x), y = Number(o.y);
+                    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+                  }
+                  return null;
+                })
+                .filter((p): p is { x: number; y: number } => Boolean(p))
+            : undefined;
+
+          return {
+            id: `cad-${idx + 1}`,
+            type,
+            layer: String(e.layer ?? 'OUTLINE').slice(0, 30),
+            color,
+            label: typeof e.label === 'string' ? e.label.slice(0, 60) : undefined,
+            x1: Number.isFinite(Number(e.x1)) ? Number(e.x1) : undefined,
+            y1: Number.isFinite(Number(e.y1)) ? Number(e.y1) : undefined,
+            x2: Number.isFinite(Number(e.x2)) ? Number(e.x2) : undefined,
+            y2: Number.isFinite(Number(e.y2)) ? Number(e.y2) : undefined,
+            cx: Number.isFinite(Number(e.cx)) ? Number(e.cx) : undefined,
+            cy: Number.isFinite(Number(e.cy)) ? Number(e.cy) : undefined,
+            r: Number.isFinite(Number(e.r)) ? Math.max(0.2, Number(e.r)) : undefined,
+            w: Number.isFinite(Number(e.w)) ? Math.max(0.2, Number(e.w)) : undefined,
+            h: Number.isFinite(Number(e.h)) ? Math.max(0.2, Number(e.h)) : undefined,
+            points: pts,
+            text: typeof e.text === 'string' ? e.text.slice(0, 80) : undefined,
+            height: Number.isFinite(Number(e.height)) ? Math.max(2, Number(e.height)) : undefined,
+            extrudeMm: Number.isFinite(Number(e.extrudeMm)) ? Math.max(1, Number(e.extrudeMm)) : undefined,
+          };
+        });
+
+      if (entities.length === 0) {
+        res.status(502).json({ error: 'The model did not return valid CAD entities. Try specifying exact dimensions (e.g. 120x80mm plate with 4 holes).' });
+        return;
+      }
+
+      res.json({
+        title: String(parsed.title || prompt).slice(0, 80),
+        summary: String(parsed.summary || `${entities.length} parametric CAD entities (${widthMm}×${heightMm}mm)`).slice(0, 240),
+        units: 'mm',
+        widthMm,
+        heightMm,
+        extrudeHeightMm: outExtrude,
+        entities,
+        usedProvider,
+        usedModel,
+        autoRouted,
+      });
+    } catch (err: unknown) {
+      console.error('/api/agent/cad error:', err);
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      const message = err instanceof Error ? err.message : 'CAD generation failed';
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/agent/skydive-plan', async (req, res) => {
+    try {
+      const goal = String(req.body?.goal ?? '').trim();
+      const rawMode = String(req.body?.mode ?? 'desktop').toLowerCase();
+      const targetApp = String(req.body?.targetApp ?? '').trim().slice(0, 64);
+      const screenWidth = Math.max(640, Math.min(7680, Math.round(Number(req.body?.screenWidth) || 1920)));
+      const screenHeight = Math.max(480, Math.min(4320, Math.round(Number(req.body?.screenHeight) || 1080)));
+      const provider = normalizeProvider(req.body?.provider);
+      const model = getModel(req.body?.model, provider);
+      const autoRoute = req.body?.autoRoute !== false;
+
+      if (!goal) {
+        res.status(400).json({ error: 'Please enter a goal for Skydive first.' });
+        return;
+      }
+
+      // Desktop autopilot plan (real external apps: video, draw, cad, general)
+      const appPlaybooks: Record<string, string> = {
+        capcut: "CapCut shortcuts: CTRL+I import media, SPACE play/pause, CTRL+B split clip at playhead, DELETE delete selected, CTRL+Z undo, CTRL+S save, CTRL+E export. Timeline is at bottom ~72% of screen, preview center ~42%, inspector right ~85%.",
+        premiere: "Adobe Premiere Pro shortcuts: CTRL+I import, SPACE play/pause, CTRL+K split/add edit at playhead, V selection tool, C razor tool, SHIFT+DELETE ripple delete, CTRL+S save, CTRL+M export media. Timeline sits at bottom ~72% of screen.",
+        davinci: "DaVinci Resolve shortcuts: CTRL+I import, SPACE play/pause, CTRL+B blade/split at playhead, A selection, B blade, BACKSPACE delete, SHIFT+DELETE ripple delete, CTRL+S save, SHIFT+8 Deliver page.",
+        aftereffects: "Adobe After Effects shortcuts: CTRL+I import, CTRL+N new comp, SPACE preview, CTRL+SHIFT+D split layer at playhead, S scale, P position, R rotation, T opacity, U show keyframes, CTRL+M add to render queue.",
+        shotcut: "Shotcut shortcuts: O open file, SPACE play/pause, S split at playhead, X cut, CTRL+S save, CTRL+SHIFT+E export.",
+        obs: "OBS Studio: Click Start Recording / Start Streaming on bottom-right controls dock.",
+        mspaint: "MS Paint shortcuts: CTRL+N new canvas, CTRL+Z undo, CTRL+S save. White canvas fills roughly x=12%..88%, y=20%..92% of screen. Use draw_path with real pixel coordinates inside that box!",
+        paint: "MS Paint shortcuts: CTRL+N new canvas, CTRL+Z undo, CTRL+S save. White canvas fills roughly x=12%..88%, y=20%..92% of screen. Use draw_path with real pixel coordinates inside that box!",
+        photoshop: "Adobe Photoshop shortcuts: CTRL+N new doc, B brush tool, E eraser, G fill/paint bucket, V move, M marquee, CTRL+J duplicate layer, CTRL+S save, CTRL+SHIFT+ALT+S export. Canvas fills center x=15%..80%, y=18%..90%.",
+        krita: "Krita shortcuts: CTRL+N new canvas, B freehand brush, E toggle eraser, F fill, CTRL+SHIFT+N new layer, CTRL+S save. Canvas fills center x=18%..80%, y=15%..90%.",
+        illustrator: "Adobe Illustrator shortcuts: CTRL+N new doc, P pen tool, V selection, M rectangle, L ellipse, CTRL+S save.",
+        gimp: "GIMP shortcuts: CTRL+N new image, P paintbrush, N pencil, SHIFT+E eraser, SHIFT+B bucket fill, CTRL+S save.",
+        autocad: "AutoCAD command-line workflow: focus_window AutoCAD, click command line at bottom (~x=50%, y=92%), type commands then press_key ENTER: e.g. LINE, RECTANG, CIRCLE, ZOOM E, CTRL+S save. Or use open_in_app to open a generated .dxf directly!",
+        freecad: "FreeCAD workflow: use open_in_app to open a real .dxf or .stl directly inside FreeCAD, or CTRL+N new document, CTRL+S save, V then F fit all.",
+        blender: "Blender shortcuts: A select all, X delete, SHIFT+A add mesh, G grab/move, R rotate, S scale, E extrude (Edit Mode), TAB toggle Edit Mode, CTRL+S save, F12 render.",
+        librecad: "LibreCAD workflow: open generated .dxf directly via open_in_app, CTRL+S save, ZA zoom auto.",
+      };
+      const lowerApp = targetApp.toLowerCase();
+      const matchedPlaybook =
+        Object.entries(appPlaybooks).find(([k]) => lowerApp.includes(k))?.[1] ||
+        "Use open_app, wait, focus_window, real shortcuts, and pixel coordinates appropriate for the app layout.";
+      const drawLeft = Math.round(screenWidth * 0.22);
+      const drawTop = Math.round(screenHeight * 0.24);
+      const drawRight = Math.round(screenWidth * 0.78);
+      const drawBottom = Math.round(screenHeight * 0.86);
+
+      const systemInstruction = `You are Skydive, an autonomous senior PC operator that drives REAL EXTERNAL APPS directly (CapCut, Premiere Pro, DaVinci Resolve, Photoshop, MS Paint, Krita, AutoCAD, FreeCAD, Blender) using mouse, smooth draw_path strokes, and real keyboard shortcuts on a ${screenWidth}x${screenHeight} screen.
+Do NOT tell the user to do it manually — emit concrete executable actions that actually drive ${targetApp || "the target external app"}.
+App layout & shortcuts reference:
+${matchedPlaybook}
+
+For drawing goals in Paint/Photoshop/Krita, keep all draw_path points cleanly inside the app canvas area: x in ${drawLeft}..${drawRight}, y in ${drawTop}..${drawBottom} (use 4 to 10 layered draw_path strokes so it draws visibly with the real mouse!).
+For video editing goals, start with open_app -> wait (1800) -> focus_window -> real editor shortcuts (split, play, import, save, export) or timeline clicks/drags near y=${Math.round(screenHeight * 0.76)}.
+For CAD/3D goals, open_app -> wait (2000) -> focus_window -> command/shortcut sequence (or open generated DXF/STL file).
+
+Allowed action types:
+- "open_app" (e.g. "CapCut", "Premiere Pro", "DaVinci Resolve", "mspaint", "Photoshop", "Krita", "AutoCAD", "FreeCAD", "Blender", "LibreCAD")
+- "open_in_app" ("appName|filePath" to open a specific file inside the external app)
+- "open_url" (full https:// URL)
+- "focus_window" (window title fragment e.g. "CapCut", "Paint", "Photoshop", "AutoCAD", "Blender")
+- "wait" (milliseconds e.g. "1500")
+- "move_mouse" ("x,y" within ${screenWidth}x${screenHeight})
+- "click" ("left" | "right" | "double")
+- "drag_mouse" ("x1,y1->x2,y2")
+- "draw_path" ("x1,y1;x2,y2;x3,y3;...") for freehand real-mouse drawing inside external draw apps
+- "scroll" ("down:5" | "up:5")
+- "type_text" (exact text to type)
+- "press_key" (real shortcut like "CTRL+B", "CTRL+K", "CTRL+S", "CTRL+M", "SPACE", "ENTER", "B", "E")
+- "run_command" (shell command when CLI like ffmpeg is cleaner)
+- "screenshot" ("screen")
+Return ONLY valid JSON: { "title": string, "summary": string, "osActions": [{ "type": string, "value": string, "label": string }] }.`;
+
+      const { text, usedProvider, usedModel, autoRouted } = await callAiProviderWithMeta({
+        provider,
+        model,
+        systemInstruction,
+        prompt: `Goal: ${goal}\nTarget app: ${targetApp || 'Auto-detect'}\nScreen: ${screenWidth}x${screenHeight}`,
+        expectJson: true,
+        autoRoute,
+        taskKind: 'code',
+        reasoningEffort: normalizeReasoningEffort(req.body?.thinkingLevel),
+      });
+
+      const parsed = parseJsonSafe<{
+        title?: string;
+        summary?: string;
+        osActions?: Array<Record<string, unknown>>;
+      }>(text, {});
+
+      const osActions = (Array.isArray(parsed.osActions) ? parsed.osActions : [])
+        .slice(0, 22)
+        .map((a) => ({
+          type: String(a.type ?? 'wait'),
+          value: String(a.value ?? '').slice(0, 3000),
+          label: String(a.label ?? a.type ?? 'Action').slice(0, 120),
+        }));
+
+      res.json({
+        mode: 'desktop',
+        title: String(parsed.title || `${targetApp || 'External App'} Plan`).slice(0, 80),
+        summary: String(parsed.summary || `${osActions.length} real PC actions queued`).slice(0, 240),
+        osActions,
+        usedProvider,
+        usedModel,
+        autoRouted,
+      });
+    } catch (err: unknown) {
+      console.error('/api/agent/skydive-plan error:', err);
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      const message = err instanceof Error ? err.message : 'Skydive planning failed';
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/agent/skydive-step', async (req, res) => {
+    try {
+      const goal = String(req.body?.goal ?? '').trim();
+      const screenshotDataUrl = String(req.body?.screenshotDataUrl ?? '').trim();
+      const screenWidth = Math.max(640, Math.min(7680, Math.round(Number(req.body?.screenWidth) || 1920)));
+      const screenHeight = Math.max(480, Math.min(4320, Math.round(Number(req.body?.screenHeight) || 1080)));
+      const stepIndex = Math.max(0, Math.min(100, Math.round(Number(req.body?.stepIndex) || 0)));
+      const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+      const provider = normalizeProvider(req.body?.provider);
+      const model = getModel(req.body?.model, provider);
+      const autoRoute = req.body?.autoRoute !== false;
+
+      if (!goal) {
+        res.status(400).json({ error: 'Goal is required for vision autopilot.' });
+        return;
+      }
+
+      const validShot = /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(screenshotDataUrl);
+      const historyText = history.length > 0
+        ? history.map((h: Record<string, unknown>, i: number) => `${i + 1}. ${String(h.label || h.type)} -> ${String(h.result || 'ok')}`).join('\n')
+        : 'None yet.';
+
+      const systemInstruction = `You are Skydive Vision Autopilot controlling a ${screenWidth}x${screenHeight} desktop screen.
+Inspect the screenshot carefully and choose ONLY the single next concrete action to achieve the user's goal.
+If the goal is visibly complete, return { "done": true, "thought": "concise completion note", "action": null }.
+Otherwise return:
+{
+  "done": false,
+  "thought": "1 short line explaining what you see and why you take this next step",
+  "action": {
+    "type": "move_mouse" | "click" | "drag_mouse" | "draw_path" | "type_text" | "press_key" | "scroll" | "focus_window" | "open_app" | "wait",
+    "value": "exact value (pixel coords within ${screenWidth}x${screenHeight}, e.g. '640,360' for move_mouse, 'left'|'right'|'double' for click, 'x1,y1->x2,y2' for drag_mouse, 'CTRL+B' for press_key, '800' for wait)",
+    "label": "short label (2-5 words)"
+  }
+}
+Return ONLY valid JSON. Never loop on the exact same failed action twice.`;
+
+      const { text, usedProvider, usedModel, autoRouted } = await callAiProviderWithMeta({
+        provider,
+        model,
+        systemInstruction,
+        prompt: `Goal: ${goal}\nStep: ${stepIndex + 1}\nScreen: ${screenWidth}x${screenHeight}\nRecent actions:\n${historyText}`,
+        expectJson: true,
+        imageUrls: validShot ? [screenshotDataUrl] : undefined,
+        autoRoute,
+        taskKind: 'vision',
+        reasoningEffort: 'low',
+      });
+
+      const parsed = parseJsonSafe<{
+        done?: boolean;
+        thought?: string;
+        action?: { type?: string; value?: string; label?: string } | null;
+      }>(text, { done: true, thought: 'No further action proposed.', action: null });
+
+      res.json({
+        done: Boolean(parsed.done) || !parsed.action,
+        thought: String(parsed.thought ?? '').slice(0, 220),
+        action: parsed.action
+          ? {
+              type: String(parsed.action.type ?? 'wait'),
+              value: String(parsed.action.value ?? '').slice(0, 1000),
+              label: String(parsed.action.label ?? parsed.action.type ?? 'Step').slice(0, 100),
+            }
+          : null,
+        usedProvider,
+        usedModel,
+        autoRouted,
+      });
+    } catch (err: unknown) {
+      console.error('/api/agent/skydive-step error:', err);
+      const status = (err as { statusCode?: number })?.statusCode || 500;
+      const message = err instanceof Error ? err.message : 'Vision autopilot step failed';
       res.status(status).json({ error: message });
     }
   });

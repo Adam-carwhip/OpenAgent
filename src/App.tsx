@@ -16,8 +16,8 @@ import {
   Sun,
   Moon,
   History,
+  Cpu,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import {
   AgentPlanData,
   AgentPlanResponse,
@@ -26,12 +26,15 @@ import {
   AgentStep,
   AgentTool,
   AiModelProfile,
+  AutoRouteEntry,
   ChatMessage,
   ConversationSummary,
   CursorTarget,
+  CursorTrailPoint,
   EditorTab,
   FontId,
   LiveBackgroundId,
+  LocalDbStatus,
   MediaProject,
   ModelId,
   OsAction,
@@ -56,31 +59,33 @@ import {
   DEFAULT_TOOLS,
 } from './lib/defaults';
 import {
-  createConversationRecord,
-  deleteConversationAndMessages,
-  loadConversationMessages,
+  clearLocalDatabase,
+  createLocalConversation,
+  deleteLocalConversation,
+  exportLocalDatabase,
+  getLocalDbStatus,
+  importLocalDatabase,
+  listLocalConversations,
+  loadLocalConversationMessages,
   makeSafeId,
-  renameConversationRecord,
-  saveMessageRecord,
-  signInWithGoogle,
-  signOutUser,
-  subscribeAuth,
-  subscribeConversations,
-  updateConversationSummary,
-} from './lib/firebase';
+  renameLocalConversation,
+  saveLocalMessage,
+  updateLocalConversationSummary,
+} from './lib/localDb';
 import { PermissionsModal } from './components/PermissionsModal';
 import { VirtualCursor } from './components/VirtualCursor';
 import { ChatHub } from './components/ChatHub';
 import { BrowserPanel } from './components/BrowserPanel';
 import { SkillsPluginsPanel } from './components/SkillsPluginsPanel';
-import { MediaStudio } from './components/MediaStudio';
 import { VibeHackPanel } from './components/VibeHackPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { ProvidersPanel } from './components/ProvidersPanel';
 import { CyperIntroOverlay } from './components/CyperIntroOverlay';
 import { TerminalPanel } from './components/TerminalPanel';
 import { CommandPalette } from './components/CommandPalette';
 import { ChatHistoryDrawer } from './components/ChatHistoryDrawer';
 import { CodeEditorPanel } from './components/CodeEditorPanel';
+import { SkydiveStudio, type CursorControlPayload } from './components/SkydiveStudio';
 import { MouseSpotlight } from './components/MouseSpotlight';
 import { StartupSplash } from './components/StartupSplash';
 
@@ -96,6 +101,7 @@ interface PersistedState {
   wallpaperDim: WallpaperDim;
   provider: ProviderId;
   model: ModelId;
+  autoRoute?: boolean;
   modelProfiles: AiModelProfile[];
   thinkingLevel: ThinkingLevel;
   cursorSpeed: 'slow' | 'normal' | 'fast';
@@ -149,24 +155,29 @@ export default function App() {
   const [cyperIntroKey, setCyperIntroKey] = useState<number | null>(null);
   const [showSplash, setShowSplash] = useState<boolean>(() => !initialStandaloneBrowser);
   const handleSplashDone = useCallback(() => setShowSplash(false), []);
-  const [provider, setProvider] = useState<ProviderId>('nvidia');
-  const [model, setModel] = useState<ModelId>(() => {
-    if (saved.provider === 'nvidia' && saved.model && DEFAULT_MODEL_PROFILES.some((p) => p.model === saved.model)) {
-      return saved.model;
-    }
-    return 'moonshotai/kimi-k3.1-pro';
-  });
+  const VALID_PROVIDERS: ProviderId[] = ['nvidia', 'gemini', 'groq', 'openrouter'];
+  const [provider, setProvider] = useState<ProviderId>(() =>
+    saved.provider && VALID_PROVIDERS.includes(saved.provider) ? saved.provider : 'nvidia'
+  );
   const [modelProfiles, setModelProfiles] = useState<AiModelProfile[]>(() => {
     if (!Array.isArray(saved.modelProfiles) || saved.modelProfiles.length === 0) {
       return DEFAULT_MODEL_PROFILES;
     }
     const existingIds = new Set(DEFAULT_MODEL_PROFILES.map((p) => p.id));
     const customSaved = saved.modelProfiles.filter(
-      (p) => p.custom && (p.provider as string) === 'nvidia' && !existingIds.has(p.id)
+      (p) => p.custom && VALID_PROVIDERS.includes(p.provider) && !existingIds.has(p.id)
     );
     return [...DEFAULT_MODEL_PROFILES, ...customSaved];
   });
+  const [model, setModel] = useState<ModelId>(() => {
+    if (saved.model && typeof saved.model === 'string' && saved.model.trim()) {
+      return saved.model;
+    }
+    return 'moonshotai/kimi-k3.1-pro';
+  });
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>(DEFAULT_PROVIDER_STATUSES);
+  const [autoRoute, setAutoRoute] = useState<boolean>(saved.autoRoute ?? true);
+  const [autoRouting, setAutoRouting] = useState<AutoRouteEntry[]>([]);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(saved.thinkingLevel ?? 'low');
   const [cursorSpeed, setCursorSpeed] = useState<'slow' | 'normal' | 'fast'>(saved.cursorSpeed ?? 'normal');
   const [vibeMode, setVibeMode] = useState<boolean>(saved.vibeMode ?? false);
@@ -201,7 +212,6 @@ export default function App() {
   });
 
   const [isBusy, setIsBusy] = useState(false);
-  const [isMediaBusy, setIsMediaBusy] = useState(false);
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
@@ -210,14 +220,18 @@ export default function App() {
   const [cursorPos, setCursorPos] = useState({ x: 50, y: 50 });
   const [cursorLabel, setCursorLabel] = useState<string | undefined>(undefined);
   const [cursorClicking, setCursorClicking] = useState(false);
+  const [cursorDrawing, setCursorDrawing] = useState(false);
   const [skydiveActive, setSkydiveActive] = useState(false);
+  const [skydivePaused, setSkydivePaused] = useState(false);
   const [liveKeyText, setLiveKeyText] = useState('');
+  const [activeKeyCombo, setActiveKeyCombo] = useState('');
+  const [skydiveStepText, setSkydiveStepText] = useState('');
+  const [cursorTrail, setCursorTrail] = useState<CursorTrailPoint[]>([]);
+  const cursorPosRef = useRef({ x: 50, y: 50 });
   const skydiveAbortRef = useRef(false);
+  const skydivePauseRef = useRef(false);
 
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [dbStatus, setDbStatus] = useState<LocalDbStatus | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -233,8 +247,6 @@ export default function App() {
   const pendingResearchContextRef = useRef<{
     agentId: string;
     convId: string | null;
-    uid: string | undefined;
-    canPersist: boolean;
     baseCount: number;
     model: string;
     baseMsg: ChatMessage;
@@ -249,64 +261,21 @@ export default function App() {
     messageCountRef.current = messages.length;
   }, [messages.length]);
 
-  useEffect(() => {
-    const unsub = subscribeAuth((user) => {
-      setAuthUser(user);
-      setAuthReady(true);
-      if (!user) {
-        setConversations([]);
-        setActiveConversationId(null);
-      }
-    });
-    return unsub;
+  const refreshLocalDb = useCallback(async () => {
+    const [items, status] = await Promise.all([listLocalConversations(), getLocalDbStatus()]);
+    setConversations(items);
+    setDbStatus(status);
   }, []);
 
   useEffect(() => {
-    if (!authReady || !authUser?.uid) return;
-    const unsub = subscribeConversations(authUser.uid, setConversations);
-    return unsub;
-  }, [authReady, authUser?.uid]);
+    void refreshLocalDb();
+  }, [refreshLocalDb]);
 
-  const handleSignIn = useCallback(async () => {
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      const msg = err instanceof Error ? err.message : String(err);
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError(null);
-      } else if (code === 'auth/unauthorized-domain') {
-        setAuthError(
-          `This domain (${window.location.hostname}) is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`
-        );
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Sign-in popup was blocked. Allow popups for this site and try again.');
-      } else if (code === 'auth/operation-not-allowed') {
-        setAuthError('Google Sign-In is disabled in Firebase Console → Authentication → Sign-in method.');
-      } else {
-        setAuthError(msg || 'Google Sign-In failed. Please try again.');
-      }
-      console.error('Google Sign-In failed:', err);
-    } finally {
-      setAuthLoading(false);
-    }
-  }, []);
-
-  const handleSignOut = useCallback(async () => {
-    try {
-      await signOutUser();
-    } catch (err) {
-      console.error('Sign-out failed:', err);
-    }
-  }, []);
-
-  const viewOrder: ViewId[] = ['chat', 'browser', 'editor', 'skills', 'terminal', 'hack', 'settings'];
+  const viewOrder: ViewId[] = ['chat', 'browser', 'editor', 'skydive', 'providers', 'skills', 'terminal', 'hack', 'settings'];
 
   const handleSelectView = useCallback(
     (next: ViewId) => {
-      const target: ViewId = next === 'media' ? 'editor' : next;
+      const target: ViewId = next === 'media' ? 'skydive' : next;
       if (target === 'browser') setBrowserMounted(true);
       if (target === 'editor') setEditorMounted(true);
       setView((prev) => {
@@ -428,7 +397,7 @@ export default function App() {
       if (!ctx) return;
       pendingResearchContextRef.current = null;
 
-      const isKeyError = /NVIDIA_API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(payload.answer);
+      const isKeyError = /API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(payload.answer);
       const updatedMsg: ChatMessage = {
         ...ctx.baseMsg,
         text: payload.answer,
@@ -436,32 +405,32 @@ export default function App() {
         liveBusy: false,
         liveStatus: payload.isError ? 'Research failed' : 'Research complete — results in Browser tab',
         isError: Boolean(payload.isError),
-        actionLabel: isKeyError ? 'Open Settings' : 'View Research Tab',
-        actionView: isKeyError ? 'settings' : 'browser',
+        actionLabel: isKeyError ? 'Open Providers' : 'View Research Tab',
+        actionView: isKeyError ? 'providers' : 'browser',
       };
 
       setMessages((prev) => prev.map((m) => (m.id === ctx.agentId ? updatedMsg : m)));
 
-      if (ctx.canPersist && ctx.uid && ctx.convId) {
+      if (ctx.convId) {
         const convIdToSave = ctx.convId;
-        const uidToSave = ctx.uid;
         void (async () => {
           try {
             await ctx.persistReadyPromise;
-            await saveMessageRecord(convIdToSave, uidToSave, updatedMsg);
-            await updateConversationSummary({
+            await saveLocalMessage(convIdToSave, updatedMsg);
+            await updateLocalConversationSummary({
               id: convIdToSave,
               preview: (updatedMsg.text || payload.query).trim().slice(0, 180),
               messageCount: ctx.baseCount + 2,
               model: ctx.model,
             });
+            await refreshLocalDb();
           } catch (persistErr) {
             console.error('Failed to persist researched message:', persistErr);
           }
         })();
       }
     },
-    []
+    [refreshLocalDb]
   );
 
   const handleNewChat = useCallback(() => {
@@ -473,10 +442,9 @@ export default function App() {
 
   const handleSelectConversation = useCallback(
     async (conv: ConversationSummary) => {
-      if (!authUser?.uid) return;
       setLoadingHistory(true);
       try {
-        const loaded = await loadConversationMessages(conv.id, authUser.uid);
+        const loaded = await loadLocalConversationMessages(conv.id);
         setActiveConversationId(conv.id);
         activeConversationIdRef.current = conv.id;
         setMessages(loaded);
@@ -485,25 +453,52 @@ export default function App() {
         setLoadingHistory(false);
       }
     },
-    [authUser?.uid, handleSelectView]
+    [handleSelectView]
   );
 
-  const handleRenameConversation = useCallback(async (id: string, title: string) => {
-    await renameConversationRecord(id, title);
-  }, []);
+  const handleRenameConversation = useCallback(
+    async (id: string, title: string) => {
+      await renameLocalConversation(id, title);
+      await refreshLocalDb();
+    },
+    [refreshLocalDb]
+  );
 
   const handleDeleteConversation = useCallback(
     async (id: string) => {
-      if (!authUser?.uid) return;
-      await deleteConversationAndMessages(id, authUser.uid);
+      await deleteLocalConversation(id);
       if (activeConversationIdRef.current === id) {
         setMessages([]);
         setActiveConversationId(null);
         activeConversationIdRef.current = null;
       }
+      await refreshLocalDb();
     },
-    [authUser?.uid]
+    [refreshLocalDb]
   );
+
+  const handleExportLocalDb = useCallback(() => {
+    void exportLocalDatabase();
+  }, []);
+
+  const handleImportLocalDb = useCallback(
+    async (rawJson: string) => {
+      const result = await importLocalDatabase(rawJson);
+      if (result.ok) {
+        await refreshLocalDb();
+      }
+      return result;
+    },
+    [refreshLocalDb]
+  );
+
+  const handleClearLocalDb = useCallback(async () => {
+    await clearLocalDatabase();
+    setMessages([]);
+    setActiveConversationId(null);
+    activeConversationIdRef.current = null;
+    await refreshLocalDb();
+  }, [refreshLocalDb]);
 
   const t = getCopy();
   const wallpaperClass = WALLPAPERS.find((w) => w.id === wallpaper)?.className ?? 'wp-doodle';
@@ -511,11 +506,45 @@ export default function App() {
 
   const stopSkydive = useCallback(() => {
     skydiveAbortRef.current = true;
+    skydivePauseRef.current = false;
     setSkydiveActive(false);
+    setSkydivePaused(false);
     setCursorVisible(false);
     setCursorClicking(false);
+    setCursorDrawing(false);
     setLiveKeyText('');
+    setActiveKeyCombo('');
+    setSkydiveStepText('');
+    setCursorTrail([]);
     setCursorLabel(undefined);
+  }, []);
+
+  const handleToggleSkydivePause = useCallback(() => {
+    const next = !skydivePauseRef.current;
+    skydivePauseRef.current = next;
+    setSkydivePaused(next);
+  }, []);
+
+  const handleControlCursor = useCallback((patch: CursorControlPayload) => {
+    if (patch.visible !== undefined) setCursorVisible(patch.visible);
+    if (patch.xPercent !== undefined || patch.yPercent !== undefined) {
+      const nextX = patch.xPercent ?? cursorPosRef.current.x;
+      const nextY = patch.yPercent ?? cursorPosRef.current.y;
+      cursorPosRef.current = { x: nextX, y: nextY };
+      setCursorPos({ x: nextX, y: nextY });
+      if (patch.pushTrail) {
+        setCursorTrail((tr) => [...tr.slice(-28), { x: nextX, y: nextY, at: Date.now(), drawing: patch.drawing }]);
+      }
+    }
+    if (patch.clearTrail) setCursorTrail([]);
+    if (patch.label !== undefined) setCursorLabel(patch.label);
+    if (patch.clicking !== undefined) setCursorClicking(patch.clicking);
+    if (patch.drawing !== undefined) setCursorDrawing(patch.drawing);
+    if (patch.liveText !== undefined) setLiveKeyText(patch.liveText);
+    if (patch.activeKeyCombo !== undefined) setActiveKeyCombo(patch.activeKeyCombo);
+    if (patch.stepText !== undefined) setSkydiveStepText(patch.stepText);
+    if (patch.skydiveActive !== undefined) setSkydiveActive(patch.skydiveActive);
+    if (patch.skydivePaused !== undefined) setSkydivePaused(patch.skydivePaused);
   }, []);
 
   useEffect(() => {
@@ -590,6 +619,7 @@ export default function App() {
         wallpaperDim,
         provider,
         model,
+        autoRoute,
         modelProfiles,
         thinkingLevel,
         cursorSpeed,
@@ -612,7 +642,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [theme, fontId, wallpaper, liveBackground, customWallpaper, wallpaperDim, provider, model, modelProfiles, thinkingLevel, cursorSpeed, vibeMode, skydiveMode, sidebarCollapsed, permissions, showPermissions, mediaProject, messages, skills, plugins, tools]);
+  }, [theme, fontId, wallpaper, liveBackground, customWallpaper, wallpaperDim, provider, model, autoRoute, modelProfiles, thinkingLevel, cursorSpeed, vibeMode, skydiveMode, sidebarCollapsed, permissions, showPermissions, mediaProject, messages, skills, plugins, tools]);
 
   const refreshProviders = useCallback(async (reloadEnvFile = false) => {
     try {
@@ -625,6 +655,9 @@ export default function App() {
       }
       if (Array.isArray(data?.providers)) {
         setProviderStatuses(data.providers as ProviderStatus[]);
+      }
+      if (Array.isArray(data?.autoRouting)) {
+        setAutoRouting(data.autoRouting as AutoRouteEntry[]);
       }
       return { ok: res.ok, count: Array.isArray(data?.providers) ? data.providers.filter((p: ProviderStatus) => p.configured).length : 0 };
     } catch {
@@ -740,13 +773,12 @@ export default function App() {
 
   const handleGenerateMediaPlan = useCallback(
     async (prompt: string, durationSec = 30) => {
-      setIsMediaBusy(true);
       await moveCursorTo('timeline', 'Editing');
       try {
         const res = await fetch('/api/agent/media', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, durationSec, lang: 'en', provider, model }),
+          body: JSON.stringify({ prompt, durationSec, lang: 'en', provider, model, autoRoute }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data?.error || 'Media plan failed');
@@ -780,11 +812,9 @@ export default function App() {
       } catch (err) {
         setCursorVisible(false);
         return { ok: false, summary: err instanceof Error ? err.message : 'Media plan failed' };
-      } finally {
-        setIsMediaBusy(false);
       }
     },
-    [provider, model, moveCursorTo]
+    [provider, model, autoRoute, moveCursorTo]
   );
 
   const handleRunOsAction = useCallback(
@@ -858,7 +888,7 @@ export default function App() {
           const codeRes = await fetch('/api/agent/code', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ goal: action.label || action.value, mode: 'generate', lang: 'en', provider, model, thinkingLevel }),
+            body: JSON.stringify({ goal: action.label || action.value, mode: 'generate', lang: 'en', provider, model, autoRoute, thinkingLevel }),
           });
           const codeData = await codeRes.json();
           const matchFile = codeData?.files?.find((f: { name: string }) => f.name === action.value) || codeData?.files?.[0];
@@ -893,7 +923,7 @@ export default function App() {
         )
       );
     },
-    [executeBridgeAction, provider, model, thinkingLevel]
+    [executeBridgeAction, provider, model, autoRoute, thinkingLevel]
   );
 
   const handleRunAllOsActions = useCallback(
@@ -944,36 +974,31 @@ export default function App() {
       };
 
       let persistConvId = activeConversationIdRef.current;
-      const uid = authUser?.uid;
-      const canPersist = Boolean(uid && authUser?.emailVerified);
       const baseCount = messageCountRef.current;
       let persistReadyPromise: Promise<void> = Promise.resolve();
-      if (canPersist && uid) {
-        if (!persistConvId) {
-          persistConvId = makeSafeId('conv');
-          activeConversationIdRef.current = persistConvId;
-          setActiveConversationId(persistConvId);
-          const createdConvId = persistConvId;
-          persistReadyPromise = (async () => {
-            try {
-              await createConversationRecord({
-                id: createdConvId,
-                ownerId: uid,
-                title: text.trim().slice(0, 80) || 'New chat',
-                preview: text.trim().slice(0, 180),
-                model,
-              });
-              await saveMessageRecord(createdConvId, uid, userMsg);
-            } catch (persistErr) {
-              console.error('Failed to persist user message:', persistErr);
-            }
-          })();
-        } else {
-          const existingConvId = persistConvId;
-          persistReadyPromise = saveMessageRecord(existingConvId, uid, userMsg).catch((persistErr) => {
+      if (!persistConvId) {
+        persistConvId = makeSafeId('conv');
+        activeConversationIdRef.current = persistConvId;
+        setActiveConversationId(persistConvId);
+        const createdConvId = persistConvId;
+        persistReadyPromise = (async () => {
+          try {
+            await createLocalConversation({
+              id: createdConvId,
+              title: text.trim().slice(0, 80) || 'New chat',
+              preview: text.trim().slice(0, 180),
+              model,
+            });
+            await saveLocalMessage(createdConvId, userMsg);
+          } catch (persistErr) {
             console.error('Failed to persist user message:', persistErr);
-          });
-        }
+          }
+        })();
+      } else {
+        const existingConvId = persistConvId;
+        persistReadyPromise = saveLocalMessage(existingConvId, userMsg).catch((persistErr) => {
+          console.error('Failed to persist user message:', persistErr);
+        });
       }
 
       const activeSkills = skills
@@ -993,10 +1018,19 @@ export default function App() {
         const planRes = await fetch('/api/agent/plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: text, lang: 'en', provider, model, thinkingLevel, vibeMode, skydiveMode, activeSkills, activeTools }),
+          body: JSON.stringify({ prompt: text, lang: 'en', provider, model, autoRoute, thinkingLevel, vibeMode, skydiveMode, activeSkills, activeTools }),
         });
-        const plan = (await planRes.json()) as AgentPlanResponse & { error?: string };
+        const plan = (await planRes.json()) as AgentPlanResponse & {
+          error?: string;
+          usedProvider?: ProviderId;
+          usedModel?: string;
+          autoRouted?: boolean;
+        };
         if (!planRes.ok) throw new Error(plan.error || 'Planning failed');
+        const autoLabel =
+          plan.autoRouted && plan.usedModel
+            ? `Auto: ${plan.usedProvider ?? provider} · ${plan.usedModel}`
+            : undefined;
 
         const steps: AgentStep[] = (plan.steps ?? []).map((s, idx) => ({
           ...s,
@@ -1011,6 +1045,7 @@ export default function App() {
           text: plan.summary || plan.title,
           steps,
           osActions,
+          ...(autoLabel ? { liveStatus: autoLabel } : {}),
         });
 
         for (let i = 0; i < steps.length; i++) {
@@ -1034,7 +1069,7 @@ export default function App() {
           const wpRes = await fetch('/api/agent/workspace-plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: text, kind, provider, model }),
+            body: JSON.stringify({ prompt: text, kind, provider, model, autoRoute }),
           });
           const wpData = (await wpRes.json()) as AgentPlanData & { error?: string };
           if (!wpRes.ok) throw new Error(wpData.error || 'Failed to create build plan');
@@ -1062,8 +1097,6 @@ export default function App() {
           pendingResearchContextRef.current = {
             agentId,
             convId: persistConvId,
-            uid,
-            canPersist,
             baseCount,
             model,
             baseMsg: { ...finalAgentMsg },
@@ -1077,7 +1110,7 @@ export default function App() {
           const wpRes = await fetch('/api/agent/workspace-plan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: text, kind: 'video', provider, model }),
+            body: JSON.stringify({ prompt: text, kind: 'video', provider, model, autoRoute }),
           });
           const wpData = (await wpRes.json()) as AgentPlanData & { error?: string };
           if (!wpRes.ok) throw new Error(wpData.error || 'Failed to create video plan');
@@ -1096,36 +1129,37 @@ export default function App() {
           if ((bridgeConnected || skydiveMode) && osActions.length > 0) {
             updateAgent({ liveStatus: 'Running desktop actions...', liveBusy: true });
             await handleRunAllOsActions(agentId, osActions);
-            updateAgent({ liveStatus: 'Desktop actions completed', liveBusy: false });
+            updateAgent({ liveStatus: autoLabel ? `Desktop actions completed · ${autoLabel}` : 'Desktop actions completed', liveBusy: false });
           } else {
-            updateAgent({ liveStatus: 'Done', liveBusy: false });
+            updateAgent({ liveStatus: autoLabel || 'Done', liveBusy: false });
           }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Something went wrong';
-        const isKeyError = /NVIDIA_API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(message);
+        const isKeyError = /API_KEY|HTTP 401|HTTP 403|Authorization failed/i.test(message);
         updateAgent({
           text: message,
           isError: true,
           steps: undefined,
-          actionLabel: isKeyError ? 'Open Settings' : undefined,
-          actionView: isKeyError ? 'settings' : undefined,
+          actionLabel: isKeyError ? 'Open Providers' : undefined,
+          actionView: isKeyError ? 'providers' : undefined,
         });
       } finally {
-        if (!deferredToBrowser && canPersist && uid && persistConvId) {
+        if (!deferredToBrowser && persistConvId) {
           const convIdToSave = persistConvId;
           const msgToSave = { ...finalAgentMsg };
           const totalCount = baseCount + 2;
           void (async () => {
             try {
               await persistReadyPromise;
-              await saveMessageRecord(convIdToSave, uid, msgToSave);
-              await updateConversationSummary({
+              await saveLocalMessage(convIdToSave, msgToSave);
+              await updateLocalConversationSummary({
                 id: convIdToSave,
                 preview: (msgToSave.text || text).trim().slice(0, 180),
                 messageCount: totalCount,
                 model,
               });
+              await refreshLocalDb();
             } catch (persistErr) {
               console.error('Failed to persist agent message:', persistErr);
             }
@@ -1135,7 +1169,7 @@ export default function App() {
         setIsBusy(false);
       }
     },
-    [authUser?.uid, authUser?.emailVerified, provider, model, thinkingLevel, vibeMode, skydiveMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions, handleSelectView]
+    [refreshLocalDb, provider, model, autoRoute, thinkingLevel, vibeMode, skydiveMode, skills, tools, bridgeConnected, moveCursorTo, handleGenerateMediaPlan, handleRunAllOsActions, handleSelectView]
   );
 
   const handleStartPlanBuild = useCallback(
@@ -1212,6 +1246,7 @@ export default function App() {
             answers: cleanAnswers,
             provider,
             model,
+            autoRoute,
           }),
         });
         const data = (await res.json()) as {
@@ -1306,7 +1341,7 @@ export default function App() {
         });
       }
     },
-    [messages, provider, model, handleSelectView]
+    [messages, provider, model, autoRoute, handleSelectView]
   );
 
   useEffect(() => {
@@ -1338,6 +1373,8 @@ export default function App() {
     { id: 'chat', label: 'Agent', icon: MessageSquare },
     { id: 'browser', label: 'Browser', icon: Globe },
     { id: 'editor', label: 'Code', icon: Code2 },
+    { id: 'skydive', label: 'Skydive', icon: MousePointer2 },
+    { id: 'providers', label: 'Providers', icon: Cpu },
     { id: 'skills', label: 'Skills', icon: Plug },
     { id: 'terminal', label: 'Terminal', icon: Terminal },
     { id: 'hack', label: 'Security', icon: Shield },
@@ -1437,7 +1474,7 @@ export default function App() {
             </span>
             {!sidebarCollapsed && (
               <span className="font-mono text-[10px] text-neutral-400 shrink-0">
-                {authUser ? conversations.length : 'Sign in'}
+                {conversations.length}
               </span>
             )}
           </button>
@@ -1616,7 +1653,7 @@ export default function App() {
                   Chat History
                 </span>
                 <span className="font-mono text-[10px] text-neutral-400">
-                  {authUser ? conversations.length : 'Sign in'}
+                  {conversations.length}
                 </span>
               </button>
               <button
@@ -1682,14 +1719,18 @@ export default function App() {
               vibeMode={vibeMode}
               skydiveMode={skydiveMode}
               provider={provider}
-              modelLabel={modelProfiles.find((p) => p.provider === provider && p.model === model)?.label ?? model}
+              modelLabel={
+                autoRoute
+                  ? `Auto · ${modelProfiles.find((p) => p.provider === provider && p.model === model)?.label ?? model}`
+                  : modelProfiles.find((p) => p.provider === provider && p.model === model)?.label ?? model
+              }
               onToggleVibeMode={() => setVibeMode((v) => !v)}
               onToggleSkydiveMode={() => setSkydiveMode((s) => !s)}
               onSend={handleSendChat}
               onClear={handleNewChat}
               onOpenHistory={() => setHistoryOpen(true)}
               historyCount={conversations.length}
-              cloudSignedIn={Boolean(authUser)}
+              cloudSignedIn={true}
               onNavigate={handleSelectView}
               onOpenCodeTab={handleOpenCodeTab}
               onStartPlanBuild={handleStartPlanBuild}
@@ -1725,12 +1766,54 @@ export default function App() {
               onNavigate={handleSelectView}
             />
           )}
-          {view === 'media' && (
-            <MediaStudio
-              project={mediaProject}
-              isGenerating={isMediaBusy}
-              onUpdateProject={setMediaProject}
-              onGeneratePlan={handleGenerateMediaPlan}
+          {view === 'skydive' && (
+            <SkydiveStudio
+              provider={provider}
+              model={model}
+              autoRoute={autoRoute}
+              bridgeConnected={bridgeConnected}
+              mediaProject={mediaProject}
+              onExecuteBridgeAction={executeBridgeAction}
+              onControlCursor={handleControlCursor}
+              abortRef={skydiveAbortRef}
+              pauseRef={skydivePauseRef}
+              onOpenProviders={() => handleSelectView('providers')}
+              onReloadEnv={() => void refreshProviders(true)}
+            />
+          )}
+          {view === 'providers' && (
+            <ProvidersPanel
+              provider={provider}
+              model={model}
+              modelProfiles={modelProfiles}
+              providerStatuses={providerStatuses}
+              autoRoute={autoRoute}
+              autoRouting={autoRouting}
+              thinkingLevel={thinkingLevel}
+              dbStatus={dbStatus}
+              onToggleAutoRoute={setAutoRoute}
+              onRefreshProviders={refreshProviders}
+              onSelectModel={(nextProvider, nextModel) => {
+                setProvider(nextProvider);
+                setModel(nextModel);
+              }}
+              onAddModelProfile={(profile) => {
+                setModelProfiles((prev) => [...prev, profile]);
+              }}
+              onRemoveModelProfile={(id) => {
+                setModelProfiles((prev) => {
+                  const next = prev.filter((p) => p.id !== id);
+                  if (next.length > 0 && `${provider}:${model}` === id) {
+                    setProvider(next[0].provider);
+                    setModel(next[0].model);
+                  }
+                  return next;
+                });
+              }}
+              onThinkingChange={setThinkingLevel}
+              onExportDb={handleExportLocalDb}
+              onImportDb={handleImportLocalDb}
+              onClearDb={() => void handleClearLocalDb()}
             />
           )}
           {view === 'settings' && (
@@ -1863,8 +1946,14 @@ export default function App() {
         yPercent={cursorPos.y}
         label={cursorLabel}
         clicking={cursorClicking}
+        drawing={cursorDrawing}
         skydiveActive={skydiveActive}
+        skydivePaused={skydivePaused}
         liveText={liveKeyText}
+        activeKeyCombo={activeKeyCombo}
+        stepText={skydiveStepText}
+        trail={cursorTrail}
+        onTogglePause={handleToggleSkydivePause}
         onStop={stopSkydive}
       />
 
@@ -1906,19 +1995,18 @@ export default function App() {
 
       <ChatHistoryDrawer
         open={historyOpen}
-        user={authUser}
-        authLoading={authLoading}
-        authError={authError}
+        dbStatus={dbStatus}
         conversations={conversations}
         activeConversationId={activeConversationId}
         loadingMessages={loadingHistory}
         onClose={() => setHistoryOpen(false)}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
         onNewChat={handleNewChat}
         onSelectConversation={handleSelectConversation}
         onRenameConversation={handleRenameConversation}
         onDeleteConversation={handleDeleteConversation}
+        onExportDb={handleExportLocalDb}
+        onImportDb={handleImportLocalDb}
+        onClearDb={() => void handleClearLocalDb()}
       />
     </div>
   );

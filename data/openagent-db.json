@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "updatedAtMs": 1798103629358,
+  "conversations": [],
+  "messages": {
+    "conv-1798103519263-lw095gwg": [
+      {
+        "id": "u-1798103541923",
+        "role": "user",
+        "text": "hello",
+        "time": "11:12 AM"
+      },
+      {
+        "id": "a-1798103541925",
+        "role": "agent",
+        "text": "NVIDIA NIM rejected your API key (HTTP 403): Authorization failed. Update NVIDIA_API_KEY in Settings > Secrets (or your local .env file on desktop) with a valid active key.",
+        "time": "11:12 AM",
+        "isError": true,
+        "actionLabel": "Open Providers",
+        "actionView": "providers"
+      },
+      {
+        "id": "u-1798103555819",
+        "role": "user",
+        "text": "hellop",
+        "time": "11:12 AM"
+      },
+      {
+        "id": "a-1798103555821",
+        "role": "agent",
+        "text": "NVIDIA NIM rejected your API key (HTTP 403): Authorization failed. Update NVIDIA_API_KEY in Settings > Secrets (or your local .env file on desktop) with a valid active key.",
+        "time": "11:12 AM",
+        "isError": true,
+        "actionLabel": "Open Providers",
+        "actionView": "providers"
+      }
+    ]
+  }
+}

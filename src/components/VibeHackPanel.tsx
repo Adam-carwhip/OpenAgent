@@ -16,6 +16,7 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { ModelId, ProviderId, ViewId } from '../types';
+import { ErrorBanner } from './ErrorBanner';
 
 interface VibeHackPanelProps {
   provider: ProviderId;
@@ -386,7 +387,11 @@ export function VibeHackPanel({
               </div>
 
               {studioError && (
-                <div className="text-xs text-red-600 dark:text-red-400">{studioError}</div>
+                <ErrorBanner
+                  error={studioError}
+                  compact
+                  onOpenProviders={() => onNavigate('providers')}
+                />
               )}
             </section>
 

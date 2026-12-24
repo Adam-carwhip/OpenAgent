@@ -1,47 +1,53 @@
 import React from 'react';
+import { ErrorBanner } from './ErrorBanner';
 
-interface State {
+interface ErrorBoundaryState {
   hasError: boolean;
-  message: string;
+  error: Error | null;
 }
 
-export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
+export class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, error: null };
   }
 
-  static getDerivedStateFromError(error: Error): State {
-    return {
-      hasError: true,
-      message: error?.message || 'Unexpected error occurred.',
-    };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
   }
 
   componentDidCatch(error: Error) {
-    console.error('App ErrorBoundary caught:', error);
+    console.error('OpenAgent UI ErrorBoundary caught:', error);
   }
 
   render() {
-    if (!this.state.hasError) {
-      return this.props.children;
-    }
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-white dark:bg-neutral-950 p-6 text-neutral-900 dark:text-neutral-100">
-        <div className="max-w-md w-full rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 p-6 space-y-4">
-          <h1 className="text-lg font-semibold">Something went wrong</h1>
-          <p className="text-xs font-mono break-words text-neutral-600 dark:text-neutral-400 max-h-40 overflow-y-auto">
-            {this.state.message}
-          </p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-4 py-2 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 text-sm font-medium hover:opacity-90"
-          >
-            Reload app
-          </button>
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-dvh flex items-center justify-center bg-neutral-50 dark:bg-neutral-950 p-6">
+          <div className="max-w-2xl w-full space-y-4">
+            <h1 className="text-lg font-semibold text-neutral-950 dark:text-white">
+              OpenAgent Recovery · استعادة التطبيق
+            </h1>
+            <ErrorBanner
+              error={this.state.error ?? new Error('Unexpected interface error')}
+              onRetry={() => {
+                this.setState({ hasError: false, error: null });
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-xs font-medium text-neutral-900 dark:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              Reload App / إعادة تحميل التطبيق
+            </button>
+          </div>
         </div>
-      </div>
-    );
+      );
+    }
+    return this.props.children;
   }
 }

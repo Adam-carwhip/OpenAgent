@@ -20,8 +20,8 @@ export type WallpaperId =
   | 'noise'
   | 'hex';
 export type LiveBackgroundId = 'off' | 'aurora' | 'particles' | 'grid' | 'matrix' | 'waves';
-export type ViewId = 'chat' | 'browser' | 'editor' | 'skills' | 'media' | 'hack' | 'terminal' | 'settings';
-export type ProviderId = 'nvidia';
+export type ViewId = 'chat' | 'browser' | 'editor' | 'skydive' | 'providers' | 'skills' | 'media' | 'hack' | 'terminal' | 'settings';
+export type ProviderId = 'nvidia' | 'gemini' | 'groq' | 'openrouter';
 export type ModelId = string;
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 export type CursorTarget = 'chat' | 'browser' | 'timeline' | 'desktop';
@@ -33,6 +33,9 @@ export interface AiModelProfile {
   label: string;
   description: string;
   custom?: boolean;
+  freeTier?: boolean;
+  rank?: number;
+  bestFor?: string;
 }
 
 export interface ProviderStatus {
@@ -41,6 +44,36 @@ export interface ProviderStatus {
   envVar: string;
   configured: boolean;
   localOnly?: boolean;
+  keyUrl?: string;
+  freeTierNote?: string;
+  defaultModel?: string;
+  rank?: number;
+  bestFor?: string;
+  strengths?: string[];
+}
+
+export interface AutoRouteEntry {
+  task: string;
+  label: string;
+  description: string;
+  activeProvider: ProviderId | null;
+  activeProviderName: string | null;
+  activeModel: string | null;
+  preferredChain: Array<{
+    provider: ProviderId;
+    providerName: string;
+    model: string;
+    configured: boolean;
+  }>;
+}
+
+export interface LocalDbStatus {
+  ok: boolean;
+  mode: 'local-file' | 'browser-local';
+  fileName: string;
+  conversationCount: number;
+  messageCount: number;
+  updatedAtMs: number;
 }
 
 export interface PermissionState {
@@ -70,6 +103,10 @@ export interface OsAction {
     | 'click'
     | 'scroll'
     | 'drag_mouse'
+    | 'draw_path'
+    | 'focus_window'
+    | 'wait'
+    | 'screen_info'
     | 'clipboard_read'
     | 'clipboard_write'
     | 'screenshot';
@@ -78,6 +115,25 @@ export interface OsAction {
   status?: 'pending' | 'running' | 'done' | 'error';
   result?: string;
   imageDataUrl?: string;
+}
+
+export type SkydiveSpeed = 'slow' | 'normal' | 'fast';
+
+export interface SkydiveLogItem {
+  id: string;
+  label: string;
+  detail: string;
+  status: 'pending' | 'running' | 'done' | 'error';
+  kind: 'move' | 'draw' | 'click' | 'type' | 'key' | 'wait' | 'vision' | 'edit';
+  time: string;
+  imageDataUrl?: string;
+}
+
+export interface CursorTrailPoint {
+  x: number;
+  y: number;
+  at: number;
+  drawing?: boolean;
 }
 
 export interface SearchSource {
